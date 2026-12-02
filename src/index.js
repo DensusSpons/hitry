@@ -31,47 +31,34 @@ const PROVIDERS = {
 
 const TIER_MODELS = {
   "tier-ringan": [
-    // Daftar sebelumnya (utuh)
     { provider: "gemini", model: "gemini-flash-lite-latest" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
     { provider: "cohere", model: "command-a-03-2025" },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free" },
-    { provider: "openrouter", model: "openrouter/free" },
-    // Tambahan model cepat dari key yang sudah aktif
-    { provider: "cohere", model: "command-r7b-12-2024" },
-    { provider: "groq", model: "meta-llama/llama-4-scout-17b-16e-instruct" }
+    { provider: "openrouter", model: "openrouter/free" }
   ],
   "tier-menengah": [
-    // Daftar sebelumnya (utuh)
-    { provider: "gemini", model: "gemini-2.5-flash" },
+    { provider: "gemini", model: "gemini-3.5-flash-lite" },
     { provider: "cohere", model: "command-a-03-2025" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
     { provider: "zai", model: "glm-4.7-flash" },
-    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" },
-    // Tambahan dari key yang sudah aktif
-    { provider: "openrouter", model: "openrouter/free" }
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" }
   ],
   "tier-kompleks": [
-    // Daftar sebelumnya (utuh)
-    { provider: "gemini", model: "gemini-2.5-pro" },
+    { provider: "gemini", model: "gemini-3.8-flash" },
     { provider: "cohere", model: "command-a-plus-05-2026" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
-    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" },
-    // Tambahan model berat dari key yang sudah aktif
-    { provider: "nvidia_nim", model: "qwen/qwen3-235b-a22b" },
-    { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free" },
-    { provider: "openrouter", model: "openrouter/free" }
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" }
   ],
   "tier-vision": [
-    { provider: "gemini", model: "gemini-2.5-flash" },
-    { provider: "cohere", model: "c4ai-aya-vision-32b" },
-    { provider: "groq", model: "meta-llama/llama-4-scout-17b-16e-instruct" }
+    { provider: "gemini", model: "gemini-3.5-flash-lite" },
+    { provider: "cohere", model: "c4ai-aya-vision-32b" }
   ],
   "tier-vision-fallback": [
-    { provider: "gemini", model: "gemini-2.5-pro" },
+    { provider: "gemini", model: "gemini-3.8-flash" },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free" }
   ]
 };
@@ -205,8 +192,7 @@ async function executeProviderRequest(providerName, model, apiKey, upstreamPaylo
     return { ok: false, error: data.error?.message || `HTTP ${res.status}` };
   }
 
-  const msg = data?.choices?.[0]?.message || {};
-  const content = msg.content || msg.reasoning_content || msg.reasoning || "";
+  const content = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.message?.reasoning_content || "";
   if (!content.trim()) {
     return { ok: false, error: "Output kosong" };
   }
@@ -284,10 +270,10 @@ export default {
               apiKey,
               {
                 messages: [{ role: "user", content: "Balas 1 kata: OK" }],
-                max_tokens: 1500,
+                max_tokens: 500,
                 temperature: 0.1
               },
-              35000
+              30000
             );
 
             const latencyMs = Date.now() - start;
