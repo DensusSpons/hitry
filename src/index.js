@@ -60,30 +60,30 @@ const PROVIDERS = {
 const TIER_MODELS = {
   "tier-ringan": [
     { provider: "gemini", model: "gemini-flash-lite-latest" },
-    { provider: "nvidia_nim", model: "google/gemma-3-12b-it" },
-    { provider: "sambanova", model: "MiniMax-M3.1-Flash" },
+    { provider: "groq", model: "llama-3.1-8b-instant" },
+    { provider: "nvidia_nim", model: "meta/llama-3.1-8b-instruct" },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free" },
-    { provider: "ollama", model: "minimax-m3.1-flash" }
+    { provider: "mistral", model: "mistral-small-latest" },
+    { provider: "opencode", model: "glm-4.7-free" }
   ],
   "tier-menengah": [
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "cohere", model: "command-a-03-2025" },
-    { provider: "sambanova", model: "gemma-4-31B-it" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
+    { provider: "mistral", model: "mistral-medium-latest" },
     { provider: "zai", model: "glm-4.7-flash" },
-    { provider: "modelscope", model: "deepseek-ai/DeepSeek-V4.1-Flash" },
-    { provider: "friendli", model: "meta-llama-3.3-70b-instruct" }
+    { provider: "zai", model: "glm-4-flash" },
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" },
+    { provider: "friendli", model: "meta-llama-3.1-8b-instruct" }
   ],
   "tier-kompleks": [
     { provider: "gemini", model: "gemini-2.5-pro" },
     { provider: "cohere", model: "command-a-plus-05-2026" },
-    { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" },
-    { provider: "sambanova", model: "GLM-5.3" },
-    { provider: "sambanova", model: "gpt-oss-120b" },
-    { provider: "deepseek", model: "deepseek-v4-pro" },
-    { provider: "opencode", model: "mistral-large-4" },
-    { provider: "deepinfra", model: "Qwen/Qwen3-235B-A22B-Instruct-2507" }
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
+    { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct" },
+    { provider: "mistral", model: "mistral-large-latest" },
+    { provider: "opencode", model: "big-pickle" }
   ],
   "tier-vision": [
     { provider: "gemini", model: "gemini-2.5-flash" },
@@ -102,6 +102,131 @@ function shuffle(array) {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+// Handler khusus API Key Gemini berawalan "AQ." (Vertex AI Express Mode)
+async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs) {
+  const vertexModel = model === "gemini-flash-lite-latest" ? "gemini-2.5-flash-lite" : model;
+  const endpoint = `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${vertexModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const systemTexts = [];
+  const contents = [];
+
+  for (const msg of upstreamPayload.messages || []) {
+    if (msg.role === "system") {
+      if (typeof msg.content === "string") systemTexts.push(msg.content);
+      continue;
+    }
+
+    const parts = [];
+    if (typeof msg.content === "string") {
+      parts.push({ text: msg.content });
+    } else if (Array.isArray(msg.content)) {
+      for (const item of msg.content) {
+        if (item.type === "text" && item.text) {
+          parts.push({ text: item.text });
+        } else if (item.type === "image_url" && item.image_url?.url) {
+          const match = item.image_url.url.match(/^data:([^;]+);base64,(.+)$/);
+          if (match) {
+            parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+          }
+        }
+      }
+    }
+
+    if (parts.length > 0) {
+      contents.push({
+        role: msg.role === "assistant" ? "model" : "user",
+        parts
+      });
+    }
+  }
+
+  const vertexBody = {
+    contents,
+    generationConfig: {
+      temperature: upstreamPayload.temperature ?? 0.25,
+      maxOutputTokens: upstreamPayload.max_tokens ?? 8192
+    }
+  };
+
+  if (systemTexts.length > 0) {
+    vertexBody.systemInstruction = { parts: [{ text: systemTexts.join("\n\n") }] };
+  }
+  if (upstreamPayload.response_format?.type === "json_object") {
+    vertexBody.generationConfig.responseMimeType = "application/json";
+  }
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(vertexBody),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: `HTTP ${res.status} (Respons Vertex AI bukan JSON)` };
+  }
+
+  if (!res.ok || data.error) {
+    return { ok: false, error: data.error?.message || `HTTP ${res.status}` };
+  }
+
+  const text = (data?.candidates?.[0]?.content?.parts || [])
+    .map((p) => p.text || "")
+    .join("");
+
+  if (!text.trim()) {
+    return { ok: false, error: "Output Vertex AI kosong" };
+  }
+
+  return {
+    ok: true,
+    data: {
+      choices: [{ message: { role: "assistant", content: text } }]
+    }
+  };
+}
+
+// Handler terpadu untuk semua provider
+async function executeProviderRequest(providerName, model, apiKey, upstreamPayload, timeoutMs) {
+  if (providerName === "gemini" && apiKey.startsWith("AQ.")) {
+    return callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs);
+  }
+
+  const prov = PROVIDERS[providerName];
+  const res = await fetch(prov.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({ ...upstreamPayload, model }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: `Respons bukan JSON (HTTP ${res.status})` };
+  }
+
+  if (!res.ok || data.error) {
+    return { ok: false, error: data.error?.message || `HTTP ${res.status}` };
+  }
+
+  const content = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.message?.reasoning_content || "";
+  if (!content.trim()) {
+    return { ok: false, error: "Output kosong" };
+  }
+
+  return { ok: true, data };
 }
 
 export default {
@@ -168,45 +293,27 @@ export default {
 
           const start = Date.now();
           try {
-            const res = await fetch(prov.url, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey}`
-              },
-              body: JSON.stringify({
-                model: item.model,
+            const result = await executeProviderRequest(
+              item.provider,
+              item.model,
+              apiKey,
+              {
                 messages: [{ role: "user", content: "Balas 1 kata: OK" }],
                 max_tokens: 10,
                 temperature: 0.1
-              }),
-              signal: AbortSignal.timeout(15000)
-            });
+              },
+              30000
+            );
 
             const latencyMs = Date.now() - start;
-            const rawText = await res.text();
-            let data;
-            try {
-              data = JSON.parse(rawText);
-            } catch {
+            if (!result.ok) {
               return {
                 status: "GAGAL",
                 latency_ms: latencyMs,
                 tier: item.tier,
                 provider: item.provider,
                 model: item.model,
-                alasan: `HTTP ${res.status} (Respons bukan JSON)`
-              };
-            }
-
-            if (!res.ok || data.error) {
-              return {
-                status: "GAGAL",
-                latency_ms: latencyMs,
-                tier: item.tier,
-                provider: item.provider,
-                model: item.model,
-                alasan: data.error?.message || `HTTP ${res.status}`
+                alasan: result.error
               };
             }
 
@@ -288,7 +395,6 @@ export default {
         const apiKey = env[prov.keyEnv].trim();
 
         const upstreamPayload = {
-          model: candidate.model,
           messages: body.messages,
           temperature: body.temperature ?? 0.25,
           max_tokens: body.max_tokens ?? 8192
@@ -298,37 +404,20 @@ export default {
         }
 
         try {
-          const res = await fetch(prov.url, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${apiKey}`
-            },
-            body: JSON.stringify(upstreamPayload),
-            signal: AbortSignal.timeout(40000)
-          });
+          const result = await executeProviderRequest(
+            candidate.provider,
+            candidate.model,
+            apiKey,
+            upstreamPayload,
+            40000
+          );
 
-          const rawText = await res.text();
-          let data;
-          try {
-            data = JSON.parse(rawText);
-          } catch {
-            lastError = `[${candidate.provider}] Respons bukan JSON (HTTP ${res.status})`;
+          if (!result.ok) {
+            lastError = `[${candidate.provider}/${candidate.model}] ${result.error}`;
             continue;
           }
 
-          if (!res.ok || data.error) {
-            lastError = `[${candidate.provider}/${candidate.model}] ${data.error?.message || `HTTP ${res.status}`}`;
-            continue;
-          }
-
-          const content = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.message?.reasoning_content || "";
-          if (!content.trim()) {
-            lastError = `[${candidate.provider}/${candidate.model}] Output kosong`;
-            continue;
-          }
-
-          return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+          return new Response(JSON.stringify(result.data), { status: 200, headers: corsHeaders });
         } catch (err) {
           lastError = `[${candidate.provider}/${candidate.model}] ${err.message}`;
         }
