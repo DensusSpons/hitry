@@ -30,6 +30,30 @@ const PROVIDERS = {
   mistral: {
     url: "https://api.mistral.ai/v1/chat/completions",
     keyEnv: "MISTRAL_API_KEY"
+  },
+  ollama: {
+    url: "https://ollama.com/v1/chat/completions",
+    keyEnv: "OLLAMA_API_KEY"
+  },
+  zai: {
+    url: "https://api.z.ai/api/paas/v4/chat/completions",
+    keyEnv: "ZAI_API_KEY"
+  },
+  modelscope: {
+    url: "https://api-inference.modelscope.cn/v1/chat/completions",
+    keyEnv: "MODELSCOPE_API_KEY"
+  },
+  friendli: {
+    url: "https://api.friendli.ai/serverless/v1/chat/completions",
+    keyEnv: "FRIENDLI_API_KEY"
+  },
+  opencode: {
+    url: "https://opencode.ai/zen/v1/chat/completions",
+    keyEnv: "OPENCODE_API_KEY"
+  },
+  deepinfra: {
+    url: "https://api.deepinfra.com/v1/openai/chat/completions",
+    keyEnv: "DEEPINFRA_API_KEY"
   }
 };
 
@@ -38,14 +62,18 @@ const TIER_MODELS = {
     { provider: "gemini", model: "gemini-flash-lite-latest" },
     { provider: "nvidia_nim", model: "google/gemma-3-12b-it" },
     { provider: "sambanova", model: "MiniMax-M3.1-Flash" },
-    { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free" }
+    { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free" },
+    { provider: "ollama", model: "minimax-m3.1-flash" }
   ],
   "tier-menengah": [
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "cohere", model: "command-a-03-2025" },
     { provider: "sambanova", model: "gemma-4-31B-it" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
-    { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
+    { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
+    { provider: "zai", model: "glm-4.7-flash" },
+    { provider: "modelscope", model: "deepseek-ai/DeepSeek-V4.1-Flash" },
+    { provider: "friendli", model: "meta-llama-3.3-70b-instruct" }
   ],
   "tier-kompleks": [
     { provider: "gemini", model: "gemini-2.5-pro" },
@@ -53,7 +81,9 @@ const TIER_MODELS = {
     { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" },
     { provider: "sambanova", model: "GLM-5.3" },
     { provider: "sambanova", model: "gpt-oss-120b" },
-    { provider: "deepseek", model: "deepseek-v4-pro" }
+    { provider: "deepseek", model: "deepseek-v4-pro" },
+    { provider: "opencode", model: "mistral-large-4" },
+    { provider: "deepinfra", model: "Qwen/Qwen3-235B-A22B-Instruct-2507" }
   ],
   "tier-vision": [
     { provider: "gemini", model: "gemini-2.5-flash" },
