@@ -7,10 +7,6 @@ const PROVIDERS = {
     url: "https://api.groq.com/openai/v1/chat/completions",
     keyEnv: "GROQ_API_KEY"
   },
-  sambanova: {
-    url: "https://api.sambanova.ai/v1/chat/completions",
-    keyEnv: "SAMBANOVA_API_KEY"
-  },
   nvidia_nim: {
     url: "https://integrate.api.nvidia.com/v1/chat/completions",
     keyEnv: "NVIDIA_NIM_API_KEY"
@@ -23,18 +19,6 @@ const PROVIDERS = {
     url: "https://api.cohere.com/compatibility/v1/chat/completions",
     keyEnv: "COHERE_API_KEY"
   },
-  deepseek: {
-    url: "https://api.deepseek.com/v1/chat/completions",
-    keyEnv: "DEEPSEEK_API_KEY"
-  },
-  mistral: {
-    url: "https://api.mistral.ai/v1/chat/completions",
-    keyEnv: "MISTRAL_API_KEY"
-  },
-  ollama: {
-    url: "https://ollama.com/v1/chat/completions",
-    keyEnv: "OLLAMA_API_KEY"
-  },
   zai: {
     url: "https://api.z.ai/api/paas/v4/chat/completions",
     keyEnv: "ZAI_API_KEY"
@@ -42,48 +26,32 @@ const PROVIDERS = {
   modelscope: {
     url: "https://api-inference.modelscope.cn/v1/chat/completions",
     keyEnv: "MODELSCOPE_API_KEY"
-  },
-  friendli: {
-    url: "https://api.friendli.ai/serverless/v1/chat/completions",
-    keyEnv: "FRIENDLI_API_KEY"
-  },
-  opencode: {
-    url: "https://opencode.ai/zen/v1/chat/completions",
-    keyEnv: "OPENCODE_API_KEY"
-  },
-  deepinfra: {
-    url: "https://api.deepinfra.com/v1/openai/chat/completions",
-    keyEnv: "DEEPINFRA_API_KEY"
   }
 };
 
 const TIER_MODELS = {
   "tier-ringan": [
     { provider: "gemini", model: "gemini-flash-lite-latest" },
-    { provider: "groq", model: "llama-3.1-8b-instant" },
-    { provider: "nvidia_nim", model: "meta/llama-3.1-8b-instruct" },
+    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "cohere", model: "command-a-03-2025" },
+    { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-lightning:free" },
-    { provider: "mistral", model: "mistral-small-latest" },
-    { provider: "opencode", model: "glm-4.7-free" }
+    { provider: "openrouter", model: "openrouter/free" }
   ],
   "tier-menengah": [
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "cohere", model: "command-a-03-2025" },
     { provider: "groq", model: "qwen/qwen3.8-27b" },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
-    { provider: "mistral", model: "mistral-medium-latest" },
     { provider: "zai", model: "glm-4.7-flash" },
-    { provider: "zai", model: "glm-4-flash" },
-    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" },
-    { provider: "friendli", model: "meta-llama-3.1-8b-instruct" }
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" }
   ],
   "tier-kompleks": [
     { provider: "gemini", model: "gemini-2.5-pro" },
     { provider: "cohere", model: "command-a-plus-05-2026" },
-    { provider: "groq", model: "llama-3.3-70b-versatile" },
-    { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct" },
-    { provider: "mistral", model: "mistral-large-latest" },
-    { provider: "opencode", model: "big-pickle" }
+    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" },
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct" }
   ],
   "tier-vision": [
     { provider: "gemini", model: "gemini-2.5-flash" },
@@ -299,7 +267,7 @@ export default {
               apiKey,
               {
                 messages: [{ role: "user", content: "Balas 1 kata: OK" }],
-                max_tokens: 10,
+                max_tokens: 150,
                 temperature: 0.1
               },
               30000
