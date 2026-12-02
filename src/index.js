@@ -126,6 +126,120 @@ export default {
       });
     }
 
+    // 1B. Endpoint Diagnostik: Cek semua API Key & Model secara serentak
+    if (url.pathname === "/cek-api" && request.method === "GET") {
+      const masterKey = env.LITELLM_MASTER_KEY;
+      if (masterKey) {
+        const authHeader = request.headers.get("Authorization") || "";
+        const queryKey = url.searchParams.get("key") || "";
+        if (authHeader !== `Bearer ${masterKey}` && queryKey !== masterKey) {
+          return new Response(
+            JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
+            { status: 401, headers: corsHeaders }
+          );
+        }
+      }
+
+      const seen = new Set();
+      const targets = [];
+      for (const [tier, models] of Object.entries(TIER_MODELS)) {
+        for (const item of models) {
+          const id = `${item.provider}:${item.model}`;
+          if (!seen.has(id)) {
+            seen.add(id);
+            targets.push({ tier, provider: item.provider, model: item.model });
+          }
+        }
+      }
+
+      const results = await Promise.all(
+        targets.map(async (item) => {
+          const prov = PROVIDERS[item.provider];
+          const apiKey = prov ? (env[prov.keyEnv] || "").trim() : "";
+
+          if (!apiKey || apiKey.length <= 5 || apiKey.includes("isi_")) {
+            return {
+              status: "SKIP (Secret belum diisi)",
+              tier: item.tier,
+              provider: item.provider,
+              model: item.model
+            };
+          }
+
+          const start = Date.now();
+          try {
+            const res = await fetch(prov.url, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${apiKey}`
+              },
+              body: JSON.stringify({
+                model: item.model,
+                messages: [{ role: "user", content: "Balas 1 kata: OK" }],
+                max_tokens: 10,
+                temperature: 0.1
+              }),
+              signal: AbortSignal.timeout(15000)
+            });
+
+            const latencyMs = Date.now() - start;
+            const rawText = await res.text();
+            let data;
+            try {
+              data = JSON.parse(rawText);
+            } catch {
+              return {
+                status: "GAGAL",
+                latency_ms: latencyMs,
+                tier: item.tier,
+                provider: item.provider,
+                model: item.model,
+                alasan: `HTTP ${res.status} (Respons bukan JSON)`
+              };
+            }
+
+            if (!res.ok || data.error) {
+              return {
+                status: "GAGAL",
+                latency_ms: latencyMs,
+                tier: item.tier,
+                provider: item.provider,
+                model: item.model,
+                alasan: data.error?.message || `HTTP ${res.status}`
+              };
+            }
+
+            return {
+              status: "NYALA",
+              latency_ms: latencyMs,
+              tier: item.tier,
+              provider: item.provider,
+              model: item.model
+            };
+          } catch (err) {
+            return {
+              status: "GAGAL",
+              latency_ms: Date.now() - start,
+              tier: item.tier,
+              provider: item.provider,
+              model: item.model,
+              alasan: err.message
+            };
+          }
+        })
+      );
+
+      const nyala = results.filter((r) => r.status === "NYALA").length;
+      const gagal = results.filter((r) => r.status === "GAGAL").length;
+      const skip = results.filter((r) => r.status.startsWith("SKIP")).length;
+
+      return new Response(
+        JSON.stringify({ ringkasan: { nyala, gagal, skip, total: results.length }, hasil: results }, null, 2),
+        { status: 200, headers: corsHeaders }
+      );
+    }
+
     // 2. Endpoint AI Gateway pengganti config.yaml
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
       const masterKey = env.LITELLM_MASTER_KEY;
