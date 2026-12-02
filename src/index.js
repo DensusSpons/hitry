@@ -72,10 +72,9 @@ function shuffle(array) {
   return arr;
 }
 
-// Handler khusus API Key Gemini berawalan "AQ." (Vertex AI Express Mode)
-async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs) {
-  const vertexModel = model === "gemini-flash-lite-latest" ? "gemini-2.5-flash-lite" : model;
-  const endpoint = `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${vertexModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+// Handler Gemini Developer API (Jalur Gratis Tanpa Billing)
+async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const systemTexts = [];
   const contents = [];
@@ -110,7 +109,7 @@ async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs
     }
   }
 
-  const vertexBody = {
+  const geminiBody = {
     contents,
     generationConfig: {
       temperature: upstreamPayload.temperature ?? 0.25,
@@ -119,16 +118,19 @@ async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs
   };
 
   if (systemTexts.length > 0) {
-    vertexBody.systemInstruction = { parts: [{ text: systemTexts.join("\n\n") }] };
+    geminiBody.systemInstruction = { parts: [{ text: systemTexts.join("\n\n") }] };
   }
   if (upstreamPayload.response_format?.type === "json_object") {
-    vertexBody.generationConfig.responseMimeType = "application/json";
+    geminiBody.generationConfig.responseMimeType = "application/json";
   }
 
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(vertexBody),
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify(geminiBody),
     signal: AbortSignal.timeout(timeoutMs)
   });
 
@@ -137,7 +139,7 @@ async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs
   try {
     data = JSON.parse(rawText);
   } catch {
-    return { ok: false, error: `HTTP ${res.status} (Respons Vertex AI bukan JSON)` };
+    return { ok: false, error: `HTTP ${res.status} (Respons Gemini bukan JSON)` };
   }
 
   if (!res.ok || data.error) {
@@ -145,11 +147,12 @@ async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs
   }
 
   const text = (data?.candidates?.[0]?.content?.parts || [])
+    .filter((p) => !p.thought)
     .map((p) => p.text || "")
     .join("");
 
   if (!text.trim()) {
-    return { ok: false, error: "Output Vertex AI kosong" };
+    return { ok: false, error: "Output Gemini kosong" };
   }
 
   return {
@@ -162,8 +165,8 @@ async function callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs
 
 // Handler terpadu untuk semua provider
 async function executeProviderRequest(providerName, model, apiKey, upstreamPayload, timeoutMs) {
-  if (providerName === "gemini" && apiKey.startsWith("AQ.")) {
-    return callGeminiVertexExpress(model, apiKey, upstreamPayload, timeoutMs);
+  if (providerName === "gemini") {
+    return callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs);
   }
 
   const prov = PROVIDERS[providerName];
@@ -267,7 +270,7 @@ export default {
               apiKey,
               {
                 messages: [{ role: "user", content: "Balas 1 kata: OK" }],
-                max_tokens: 150,
+                max_tokens: 500,
                 temperature: 0.1
               },
               30000
