@@ -313,10 +313,7 @@ async function checkProviderViaModelsEndpoint(providerName, apiKey, env, timeout
   }
 
   const prov = PROVIDERS[providerName];
-  const headers = {
-    "Accept": "application/json",
-    "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
-  };
+  const headers = {};
 
   if (providerName === "gemini") {
     headers["x-goog-api-key"] = apiKey;
@@ -366,10 +363,7 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
   if (defaultModel !== "auto") return defaultModel;
   try {
     const modelsUrl = chatEndpoint.replace(/\/chat\/completions\/?$/, "/models");
-    const headers = {
-      "Accept": "application/json",
-      "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
-    };
+    const headers = {};
     if (apiKey) {
       headers["Authorization"] = `Bearer ${apiKey}`;
     }
@@ -524,9 +518,7 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
   );
 
   const headers = {
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-    "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
+    "Content-Type": "application/json"
   };
 
   if (effectiveKey) {
