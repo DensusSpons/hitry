@@ -1,12 +1,18 @@
 /**
  * Multi-Provider AI Gateway (Cloudflare Worker)
- * Full update 25 provider + Context-Aware Routing + Ultra-Low-Token Health Check
+ * 23 Provider Aktif + Context-Aware Routing + Ultra-Low-Token Health Check
+ *
+ * Update dari versi sebelumnya:
+ * - Hapus provider grok & perch
+ * - Aktifkan ovhcloud dalam mode gratis anonim (tanpa API key + auto-detect model dari /v1/models)
+ * - Perbarui agnes ke endpoint resmi apihub.agnes-ai.com & model gratis agnes-3.0-flash
+ * - Pertahankan seluruh konfigurasi 21 provider lain yang sudah berjalan normal
  *
  * Endpoint Pengecekan:
- * 1. GET /cek-api            -> Mode default (0 Token): Cek validitas key via GET /models (otomatis fallback micro-ping 5 token jika endpoint /models tidak tersedia)
+ * 1. GET /cek-api            -> Mode default (0 Token): Cek validitas key via GET /models (fallback micro-ping 5 token jika /models tidak tersedia)
  * 2. GET /cek-api?mode=ping  -> Mode tes inference nyata super irit (~2-6 token per provider, 1 model perwakilan per provider)
  * 3. GET /status             -> Passive Health Check (0 Token): Lihat status NYALA / COOLDOWN dari riwayat chat asli user
- * 4. GET /health/liveliness  -> Cek daftar provider yang Secret-nya sudah terpasang
+ * 4. GET /health/liveliness  -> Cek daftar provider yang aktif terkonfigurasi
  */
 
 const PROVIDERS = {
@@ -50,11 +56,6 @@ const PROVIDERS = {
     keyEnv: "MISTRAL_API_KEY",
     maxContext: 256000
   },
-  grok: {
-    url: "https://api.x.ai/v1/chat/completions",
-    keyEnv: "GROK_API_KEY",
-    maxContext: 131072
-  },
   cloudflare: {
     url: "",
     keyEnv: "CLOUDFLARE_API_KEY",
@@ -73,7 +74,8 @@ const PROVIDERS = {
   },
   ovhcloud: {
     url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
-    keyEnv: "OVHCLOUD_API_KEY",
+    anonymous: true,
+    fallbackModel: "Qwen2.5-Coder-32B-Instruct",
     maxContext: 262144
   },
   aionlabs: {
@@ -82,7 +84,7 @@ const PROVIDERS = {
     maxContext: 128000
   },
   agnes: {
-    url: "https://api.agnes-ai.com/v1/chat/completions",
+    url: "https://apihub.agnes-ai.com/v1/chat/completions",
     urlEnv: "AGNES_BASE_URL",
     keyEnv: "AGNES_API_KEY",
     maxContext: 256000
@@ -93,13 +95,13 @@ const PROVIDERS = {
     maxContext: 131072
   },
   cline: {
-    url: "https://api.cline.bot/v1/chat/completions",
+    url: "https://api.cline.bot/api/v1/chat/completions",
     urlEnv: "CLINE_BASE_URL",
     keyEnv: "CLINE_API_KEY",
     maxContext: 256000
   },
   gonkabroker: {
-    url: "https://api.gonka.ai/v1/chat/completions",
+    url: "https://proxy.gonkabroker.com/v1/chat/completions",
     urlEnv: "GONKA_BASE_URL",
     keyEnv: "GONKA_API_KEY",
     dynamicModels: true,
@@ -110,19 +112,13 @@ const PROVIDERS = {
     keyEnv: "OPENCODE_API_KEY",
     maxContext: 1048576
   },
-  perch: {
-    url: "https://api.perch.ai/v1/chat/completions",
-    urlEnv: "PERCH_BASE_URL",
-    keyEnv: "PERCH_API_KEY",
-    maxContext: 128000
-  },
   openai: {
     url: "https://api.openai.com/v1/chat/completions",
     keyEnv: "OPENAI_API_KEY",
     maxContext: 1048576
   },
   runcrate: {
-    url: "https://api.runcrate.com/v1/chat/completions",
+    url: "https://api.runcrate.ai/v1/chat/completions",
     urlEnv: "RUNCRATE_BASE_URL",
     keyEnv: "RUNCRATE_API_KEY",
     maxContext: 1048576
@@ -155,7 +151,8 @@ const TIER_MODELS = {
     { provider: "pollinations", model: "openai-fast", maxContext: 128000 },
     { provider: "aionlabs", model: "aion-1.0-mini", maxContext: 128000 },
     { provider: "gonkabroker", model: "auto", maxContext: 400000 },
-    { provider: "groq", model: "llama-3.1-8b-instant", maxContext: 131072 }
+    { provider: "groq", model: "llama-3.1-8b-instant", maxContext: 131072 },
+    { provider: "agnes", model: "agnes-3.0-flash", maxContext: 256000 }
   ],
 
   // Tier 2: Seimbang antara kecepatan & kecerdasan (penulisan, ringkasan, coding harian)
@@ -164,12 +161,11 @@ const TIER_MODELS = {
     { provider: "cohere", model: "command-a-03-2025", maxContext: 256000 },
     { provider: "mistral", model: "mistral-medium-latest", maxContext: 256000 },
     { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash", maxContext: 1048576 },
-    { provider: "ovhcloud", model: "Qwen2.5-Coder-32B-Instruct", maxContext: 262144 },
+    { provider: "ovhcloud", model: "auto", maxContext: 262144 },
     { provider: "arliai", model: "Mistral-Nemo-12B-Instruct-2407", maxContext: 131072 },
     { provider: "opencode", model: "glm-4.7-free", maxContext: 200000 },
     { provider: "runcrate", model: "qwen/qwen3-32b", maxContext: 1048576 },
-    { provider: "agnes", model: "agnes-chat", maxContext: 256000 },
-    { provider: "perch", model: "perch-chat", maxContext: 128000 }
+    { provider: "agnes", model: "agnes-3.0-flash", maxContext: 256000 }
   ],
 
   // Tier 3: Model flagship 70B-671B+, penalaran mendalam (reasoning), matematika & kode kompleks
@@ -180,7 +176,6 @@ const TIER_MODELS = {
     { provider: "chutes", model: "deepseek-ai/DeepSeek-R1", maxContext: 131072 },
     { provider: "ollama", model: "deepseek-v3.1:671b", maxContext: 1048576 },
     { provider: "openai", model: "gpt-4.1", maxContext: 1048576 },
-    { provider: "grok", model: "grok-3", maxContext: 131072 },
     { provider: "kilo", model: "kilo-auto/free", maxContext: 1048576 },
     { provider: "cline", model: "cline/free", maxContext: 256000 },
     { provider: "cohere", model: "command-a-plus-05-2026", maxContext: 256000 },
@@ -275,10 +270,12 @@ function estimateRequiredTokens(messages, maxOutputTokens = 8192) {
   return Math.ceil(charCount / 3.5) + maxOutputTokens;
 }
 
-// Cek apakah secret API key valid (serta Account ID khusus Cloudflare)
+// Cek apakah provider siap dipakai (mendukung mode anonim tanpa API key seperti OVHcloud)
 function isProviderConfigured(providerName, env) {
   const prov = PROVIDERS[providerName];
   if (!prov) return false;
+
+  if (prov.anonymous) return true;
 
   const key = (env[prov.keyEnv] || "").trim();
   if (!key || key.length <= 5 || key.includes("isi_")) return false;
@@ -329,9 +326,17 @@ async function checkProviderViaModelsEndpoint(providerName, apiKey, env, timeout
     return { supported: false, ok: false, error: "Endpoint URL belum terkonfigurasi" };
   }
 
-  const headers = providerName === "gemini"
-    ? { "x-goog-api-key": apiKey }
-    : { "Authorization": `Bearer ${apiKey}` };
+  const prov = PROVIDERS[providerName];
+  const headers = {
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
+  };
+
+  if (providerName === "gemini") {
+    headers["x-goog-api-key"] = apiKey;
+  } else if (!prov?.anonymous && apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
 
   const res = await fetch(modelsUrl, {
     method: "GET",
@@ -370,26 +375,49 @@ async function checkProviderViaModelsEndpoint(providerName, apiKey, env, timeout
   };
 }
 
-// Resolusi model dinamis untuk provider yang rotasi modelnya berubah-ubah (misal Gonka Broker /v1/models)
-async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs) {
+// Resolusi model dinamis untuk provider yang rotasi modelnya berubah-ubah (misal Gonka Broker & OVHcloud Anonim)
+async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs, fallbackModel = null) {
   if (defaultModel !== "auto") return defaultModel;
   try {
     const modelsUrl = chatEndpoint.replace(/\/chat\/completions\/?$/, "/models");
+    const headers = {
+      "Accept": "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
+    };
+    if (apiKey) {
+      headers["Authorization"] = `Bearer ${apiKey}`;
+    }
+
     const res = await fetch(modelsUrl, {
       method: "GET",
-      headers: { "Authorization": `Bearer ${apiKey}` },
+      headers,
       signal: AbortSignal.timeout(Math.min(timeoutMs, 8000))
     });
-    if (!res.ok) return defaultModel;
+    if (!res.ok) return fallbackModel || defaultModel;
     const json = await res.json();
     const list = Array.isArray(json?.data) ? json.data : [];
-    if (list.length > 0 && list[0]?.id) {
-      return list[0].id;
+    if (list.length > 0) {
+      // Saring agar hanya memilih model text/chat (bukan embedding, whisper, atau reranker)
+      const chatModels = list.filter((m) => {
+        const id = (m?.id || "").toLowerCase();
+        return id &&
+          !id.includes("embed") &&
+          !id.includes("bge") &&
+          !id.includes("whisper") &&
+          !id.includes("rerank") &&
+          !id.includes("tts") &&
+          !id.includes("stt");
+      });
+      const pool = chatModels.length > 0 ? chatModels : list;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      if (picked?.id) {
+        return picked.id;
+      }
     }
   } catch {
-    // Fallback ke defaultModel jika endpoint /models gagal
+    // Fallback ke fallbackModel atau defaultModel jika endpoint /models gagal
   }
-  return defaultModel;
+  return fallbackModel || defaultModel;
 }
 
 // Handler Gemini Developer API (Jalur Gratis Tanpa Billing)
@@ -493,17 +521,31 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
     return callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPing);
   }
 
+  const prov = PROVIDERS[providerName];
   const endpoint = resolveProviderUrl(providerName, env);
   if (!endpoint) {
     return { ok: false, error: `Endpoint URL untuk ${providerName} belum terkonfigurasi` };
   }
 
-  const targetModel = await resolveDynamicModel(endpoint, model, apiKey, timeoutMs);
+  const isAnonymous = Boolean(prov?.anonymous);
+  const effectiveKey = isAnonymous ? "" : apiKey;
+  const targetModel = await resolveDynamicModel(
+    endpoint,
+    model,
+    effectiveKey,
+    timeoutMs,
+    prov?.fallbackModel || null
+  );
 
   const headers = {
     "Content-Type": "application/json",
-    "Authorization": `Bearer ${apiKey}`
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (compatible; WebbelGateway/1.0)"
   };
+
+  if (effectiveKey) {
+    headers["Authorization"] = `Bearer ${effectiveKey}`;
+  }
 
   if (providerName === "openrouter") {
     headers["HTTP-Referer"] = "https://tokengratis.id";
@@ -695,7 +737,7 @@ export default {
             };
           }
 
-          const apiKey = env[prov.keyEnv].trim();
+          const apiKey = prov.anonymous ? "" : (env[prov.keyEnv] || "").trim();
           const start = Date.now();
 
           try {
@@ -708,7 +750,7 @@ export default {
                 if (!modelsCheck.ok) {
                   return {
                     status: "GAGAL",
-                    metode: "GET /models (0 token)",
+                    metode: prov.anonymous ? "GET /models Anonim (0 token)" : "GET /models (0 token)",
                     estimasi_token: 0,
                     latency_ms: latencyMs,
                     provider: item.provider,
@@ -717,7 +759,7 @@ export default {
                 }
                 return {
                   status: "NYALA",
-                  metode: "GET /models (0 token)",
+                  metode: prov.anonymous ? "GET /models Anonim (0 token)" : "GET /models (0 token)",
                   estimasi_token: 0,
                   latency_ms: latencyMs,
                   provider: item.provider,
@@ -869,7 +911,7 @@ export default {
       let lastError = "Semua model pada tier ini gagal merespons.";
       for (const candidate of activeCandidates) {
         const prov = PROVIDERS[candidate.provider];
-        const apiKey = env[prov.keyEnv].trim();
+        const apiKey = prov.anonymous ? "" : (env[prov.keyEnv] || "").trim();
         const contextLimit = candidate.maxContext || prov.maxContext || 128000;
 
         const upstreamPayload = {
