@@ -1,9 +1,21 @@
 {
   "name": "webbel",
   "main": "src/index.js",
-  "compatibility_date": "2026-01-01",
+  "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "LITELLM_BASE_URL": "https://your-litellm-proxy.example.com/v1",
+    // Model Tier 1 (Fast Edge & Guardrail)
+    "TIER1_MODELS": "groq/llama-3.3-70b-versatile,mistral/mistral-small-latest",
+    // Model Tier 2 (Grounded Extractor & Errata Auditor)
+    "TIER2_MODELS": "cohere/command-r-plus,cohere/command-r,nvidia/llama-3.1-70b-instruct,openrouter/meta-llama/llama-3.3-70b-instruct:free",
+    // Model Tier 3 (Deep Reasoning — STRICTLY NO 7B/8B FALLBACK)
+    "TIER3_MODELS": "gemini/gemini-2.5-pro,gemini/gemini-2.5-flash,deepseek/deepseek-r1,openrouter/qwen/qwen-2.5-72b-instruct"
   }
 }
