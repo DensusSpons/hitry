@@ -1,12 +1,6 @@
 /**
  * Multi-Provider AI Gateway (Cloudflare Worker)
- * 23 Provider Aktif + Context-Aware Routing + Ultra-Low-Token Health Check
- *
- * Update dari versi sebelumnya:
- * - Hapus provider grok & perch
- * - Aktifkan ovhcloud dalam mode gratis anonim (tanpa API key + auto-detect model dari /v1/models)
- * - Perbarui agnes ke endpoint resmi apihub.agnes-ai.com & model gratis agnes-3.0-flash
- * - Pertahankan seluruh konfigurasi 21 provider lain yang sudah berjalan normal
+ * 22 Provider Aktif + Context-Aware Routing + Ultra-Low-Token Health Check
  *
  * Endpoint Pengecekan:
  * 1. GET /cek-api            -> Mode default (0 Token): Cek validitas key via GET /models (fallback micro-ping 5 token jika /models tidak tersedia)
@@ -83,12 +77,6 @@ const PROVIDERS = {
     keyEnv: "AIONLABS_API_KEY",
     maxContext: 128000
   },
-  agnes: {
-    url: "https://apihub.agnes-ai.com/v1/chat/completions",
-    urlEnv: "AGNES_BASE_URL",
-    keyEnv: "AGNES_API_KEY",
-    maxContext: 256000
-  },
   chutes: {
     url: "https://llm.chutes.ai/v1/chat/completions",
     keyEnv: "CHUTES_API_KEY",
@@ -151,8 +139,7 @@ const TIER_MODELS = {
     { provider: "pollinations", model: "openai-fast", maxContext: 128000 },
     { provider: "aionlabs", model: "aion-1.0-mini", maxContext: 128000 },
     { provider: "gonkabroker", model: "auto", maxContext: 400000 },
-    { provider: "groq", model: "llama-3.1-8b-instant", maxContext: 131072 },
-    { provider: "agnes", model: "agnes-3.0-flash", maxContext: 256000 }
+    { provider: "groq", model: "llama-3.1-8b-instant", maxContext: 131072 }
   ],
 
   // Tier 2: Seimbang antara kecepatan & kecerdasan (penulisan, ringkasan, coding harian)
@@ -164,8 +151,7 @@ const TIER_MODELS = {
     { provider: "ovhcloud", model: "auto", maxContext: 262144 },
     { provider: "arliai", model: "Mistral-Nemo-12B-Instruct-2407", maxContext: 131072 },
     { provider: "opencode", model: "glm-4.7-free", maxContext: 200000 },
-    { provider: "runcrate", model: "qwen/qwen3-32b", maxContext: 1048576 },
-    { provider: "agnes", model: "agnes-3.0-flash", maxContext: 256000 }
+    { provider: "runcrate", model: "qwen/qwen3-32b", maxContext: 1048576 }
   ],
 
   // Tier 3: Model flagship 70B-671B+, penalaran mendalam (reasoning), matematika & kode kompleks
