@@ -1,11 +1,12 @@
 /**
  * Multi-Provider AI Gateway (Cloudflare Worker)
- * Full update dengan 25 provider & metadata context window (referensi: tokengratis.id)
+ * Full update 25 provider + Context-Aware Routing + Ultra-Low-Token Health Check
  *
- * Catatan:
- * - comfy.icu adalah API workflow ComfyUI (image/video generation), bukan endpoint LLM chat/completions.
- * - Cloudflare Workers AI membutuhkan CLOUDFLARE_API_KEY dan CLOUDFLARE_ACCOUNT_ID.
- * - Provider gateway dinamis (gonkabroker, agnes, cline, perch, runcrate) mendukung override URL via env *_BASE_URL.
+ * Endpoint Pengecekan:
+ * 1. GET /cek-api            -> Mode default (0 Token): Cek validitas key via GET /models (otomatis fallback micro-ping 5 token jika endpoint /models tidak tersedia)
+ * 2. GET /cek-api?mode=ping  -> Mode tes inference nyata super irit (~2-6 token per provider, 1 model perwakilan per provider)
+ * 3. GET /status             -> Passive Health Check (0 Token): Lihat status NYALA / COOLDOWN dari riwayat chat asli user
+ * 4. GET /health/liveliness  -> Cek daftar provider yang Secret-nya sudah terpasang
  */
 
 const PROVIDERS = {
@@ -55,7 +56,6 @@ const PROVIDERS = {
     maxContext: 131072
   },
   cloudflare: {
-    // URL dibangun dinamis menggunakan env.CLOUDFLARE_ACCOUNT_ID
     url: "",
     keyEnv: "CLOUDFLARE_API_KEY",
     accountEnv: "CLOUDFLARE_ACCOUNT_ID",
@@ -198,6 +198,55 @@ const TIER_MODELS = {
   ]
 };
 
+// Memori Passive Health Check & Circuit Breaker (bertahan selama Worker warm)
+const PASSIVE_HEALTH = {};
+
+function recordProviderHealth(providerName, model, ok, latencyMs, errorMsg = "") {
+  const now = Date.now();
+  const prev = PASSIVE_HEALTH[providerName] || { successCount: 0, failCount: 0 };
+
+  if (ok) {
+    PASSIVE_HEALTH[providerName] = {
+      status: "NYALA",
+      lastModel: model,
+      latencyMs,
+      lastCheckedAt: new Date(now).toISOString(),
+      cooldownUntil: 0,
+      lastError: null,
+      successCount: prev.successCount + 1,
+      failCount: prev.failCount
+    };
+  } else {
+    // Tentukan durasi cooldown berdasarkan jenis error
+    const lower = (errorMsg || "").toLowerCase();
+    const isAuthOrQuotaDead =
+      lower.includes("401") ||
+      lower.includes("402") ||
+      lower.includes("403") ||
+      lower.includes("bind") ||
+      lower.includes("invalid api") ||
+      lower.includes("credits");
+    const cooldownMs = isAuthOrQuotaDead ? 60 * 60 * 1000 : 5 * 60 * 1000; // 1 jam jika auth/saldo, 5 menit jika rate limit/sementara
+
+    PASSIVE_HEALTH[providerName] = {
+      status: "COOLDOWN",
+      lastModel: model,
+      latencyMs,
+      lastCheckedAt: new Date(now).toISOString(),
+      cooldownUntil: now + cooldownMs,
+      lastError: errorMsg,
+      successCount: prev.successCount,
+      failCount: prev.failCount + 1
+    };
+  }
+}
+
+function isProviderInCooldown(providerName) {
+  const entry = PASSIVE_HEALTH[providerName];
+  if (!entry || !entry.cooldownUntil) return false;
+  return Date.now() < entry.cooldownUntil;
+}
+
 function shuffle(array) {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
@@ -218,7 +267,7 @@ function estimateRequiredTokens(messages, maxOutputTokens = 8192) {
         if (item.type === "text" && item.text) {
           charCount += item.text.length;
         } else if (item.type === "image_url") {
-          charCount += 3000; // estimasi overhead token gambar
+          charCount += 3000;
         }
       }
     }
@@ -242,7 +291,7 @@ function isProviderConfigured(providerName, env) {
   return true;
 }
 
-// Bangun endpoint URL final (mendukung Cloudflare Account ID & env *_BASE_URL override)
+// Bangun endpoint URL chat completions final
 function resolveProviderUrl(providerName, env) {
   const prov = PROVIDERS[providerName];
   if (!prov) return "";
@@ -258,6 +307,67 @@ function resolveProviderUrl(providerName, env) {
   }
 
   return prov.url;
+}
+
+// Bangun endpoint URL GET /models (0 token)
+function resolveModelsEndpoint(providerName, env) {
+  if (providerName === "gemini") {
+    return "https://generativelanguage.googleapis.com/v1beta/models";
+  }
+  if (providerName === "pollinations") {
+    return "https://text.pollinations.ai/models";
+  }
+  const chatUrl = resolveProviderUrl(providerName, env);
+  if (!chatUrl) return "";
+  return chatUrl.replace(/\/chat\/completions\/?$/, "/models");
+}
+
+// Cek kesehatan provider via GET /models (0 Token)
+async function checkProviderViaModelsEndpoint(providerName, apiKey, env, timeoutMs = 12000) {
+  const modelsUrl = resolveModelsEndpoint(providerName, env);
+  if (!modelsUrl) {
+    return { supported: false, ok: false, error: "Endpoint URL belum terkonfigurasi" };
+  }
+
+  const headers = providerName === "gemini"
+    ? { "x-goog-api-key": apiKey }
+    : { "Authorization": `Bearer ${apiKey}` };
+
+  const res = await fetch(modelsUrl, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+
+  // Jika provider tidak mendukung rute GET /models (404/405), tandai agar fallback ke micro-ping 5 token
+  if (res.status === 404 || res.status === 405) {
+    return { supported: false, ok: false, error: `HTTP ${res.status} (/models tidak tersedia)` };
+  }
+
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return { supported: false, ok: false, error: `Respons bukan JSON (HTTP ${res.status})` };
+  }
+
+  if (!res.ok || data.error) {
+    const errMsg = typeof data.error === "string"
+      ? data.error
+      : (data.error?.message || data.message || `HTTP ${res.status}`);
+    return { supported: true, ok: false, error: errMsg };
+  }
+
+  const modelsList = Array.isArray(data?.data)
+    ? data.data
+    : (Array.isArray(data?.models) ? data.models : (Array.isArray(data) ? data : []));
+
+  return {
+    supported: true,
+    ok: true,
+    modelsCount: modelsList.length
+  };
 }
 
 // Resolusi model dinamis untuk provider yang rotasi modelnya berubah-ubah (misal Gonka Broker /v1/models)
@@ -283,7 +393,7 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
 }
 
 // Handler Gemini Developer API (Jalur Gratis Tanpa Billing)
-async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs) {
+async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPing = false) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const systemTexts = [];
@@ -356,12 +466,15 @@ async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs) {
     return { ok: false, error: data.error?.message || `HTTP ${res.status}` };
   }
 
-  const text = (data?.candidates?.[0]?.content?.parts || [])
+  const partsOut = data?.candidates?.[0]?.content?.parts || [];
+  const text = partsOut
     .filter((p) => !p.thought)
     .map((p) => p.text || "")
     .join("");
+  const anyText = partsOut.map((p) => p.text || "").join("");
 
-  if (!text.trim()) {
+  const finalOut = text.trim() || (isPing ? anyText.trim() : "");
+  if (!finalOut) {
     return { ok: false, error: "Output Gemini kosong" };
   }
 
@@ -369,15 +482,15 @@ async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs) {
     ok: true,
     resolvedModel: model,
     data: {
-      choices: [{ message: { role: "assistant", content: text } }]
+      choices: [{ message: { role: "assistant", content: finalOut } }]
     }
   };
 }
 
 // Handler terpadu untuk semua provider OpenAI-compatible & Gemini
-async function executeProviderRequest(providerName, model, apiKey, env, upstreamPayload, timeoutMs) {
+async function executeProviderRequest(providerName, model, apiKey, env, upstreamPayload, timeoutMs, isPing = false) {
   if (providerName === "gemini") {
-    return callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs);
+    return callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPing);
   }
 
   const endpoint = resolveProviderUrl(providerName, env);
@@ -392,7 +505,6 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
     "Authorization": `Bearer ${apiKey}`
   };
 
-  // Header atribusi opsional yang direkomendasikan OpenRouter
   if (providerName === "openrouter") {
     headers["HTTP-Referer"] = "https://tokengratis.id";
     headers["X-Title"] = "Multi-Provider AI Gateway";
@@ -420,15 +532,33 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
     return { ok: false, error: errMsg };
   }
 
-  const content =
-    data?.choices?.[0]?.message?.content ||
-    data?.choices?.[0]?.message?.reasoning_content ||
-    "";
+  const msgObj = data?.choices?.[0]?.message || {};
+  const content = msgObj.content || msgObj.reasoning_content || msgObj.reasoning || "";
   if (!content.trim()) {
     return { ok: false, error: "Output kosong" };
   }
 
   return { ok: true, resolvedModel: targetModel, data };
+}
+
+// Helper mengambil 1 model perwakilan tercepat untuk tiap provider
+function getRepresentativeModelsPerProvider() {
+  const seen = new Set();
+  const list = [];
+  for (const [tier, models] of Object.entries(TIER_MODELS)) {
+    for (const item of models) {
+      if (!seen.has(item.provider)) {
+        seen.add(item.provider);
+        list.push({
+          tier,
+          provider: item.provider,
+          model: item.model,
+          maxContext: item.maxContext || PROVIDERS[item.provider]?.maxContext || 128000
+        });
+      }
+    }
+  }
+  return list;
 }
 
 export default {
@@ -460,7 +590,78 @@ export default {
       );
     }
 
-    // 1B. Endpoint Diagnostik: Cek semua API Key & Model secara serentak
+    // 1B. Endpoint Passive Health Check (0 Token - membaca catatan trafik asli)
+    if (url.pathname === "/status" && request.method === "GET") {
+      const masterKey = env.LITELLM_MASTER_KEY;
+      if (masterKey) {
+        const authHeader = request.headers.get("Authorization") || "";
+        const queryKey = url.searchParams.get("key") || "";
+        if (authHeader !== `Bearer ${masterKey}` && queryKey !== masterKey) {
+          return new Response(
+            JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
+            { status: 401, headers: corsHeaders }
+          );
+        }
+      }
+
+      const now = Date.now();
+      const summary = { nyala: 0, cooldown: 0, belum_teruji: 0, belum_diisi: 0 };
+      const providersReport = {};
+
+      for (const providerName of Object.keys(PROVIDERS)) {
+        if (!isProviderConfigured(providerName, env)) {
+          summary.belum_diisi++;
+          providersReport[providerName] = { status: "SKIP (Secret belum diisi)" };
+          continue;
+        }
+
+        const record = PASSIVE_HEALTH[providerName];
+        if (!record) {
+          summary.belum_teruji++;
+          providersReport[providerName] = { status: "BELUM_TERUJI (0 token dipakai)" };
+          continue;
+        }
+
+        if (record.cooldownUntil && now < record.cooldownUntil) {
+          summary.cooldown++;
+          providersReport[providerName] = {
+            status: "COOLDOWN",
+            sisa_istirahat_detik: Math.ceil((record.cooldownUntil - now) / 1000),
+            model_terakhir: record.lastModel,
+            alasan_terakhir: record.lastError,
+            sukses: record.successCount,
+            gagal: record.failCount
+          };
+        } else {
+          summary.nyala++;
+          providersReport[providerName] = {
+            status: "NYALA",
+            latency_ms: record.latencyMs,
+            model_terakhir: record.lastModel,
+            terakhir_dicek: record.lastCheckedAt,
+            sukses: record.successCount,
+            gagal: record.failCount
+          };
+        }
+      }
+
+      return new Response(
+        JSON.stringify(
+          {
+            mode: "passive-health-check (0 token)",
+            ringkasan: summary,
+            providers: providersReport
+          },
+          null,
+          2
+        ),
+        { status: 200, headers: corsHeaders }
+      );
+    }
+
+    // 1C. Endpoint Diagnostik Hemat Token:
+    // - Default (/cek-api): 0 Token via GET /models (fallback micro-ping 5 token hanya jika /models tidak didukung)
+    // - Mode Ping (/cek-api?mode=ping): Tes inference nyata super irit (prompt "1", max_tokens: 5)
     if (url.pathname === "/cek-api" && request.method === "GET") {
       const masterKey = env.LITELLM_MASTER_KEY;
       if (masterKey) {
@@ -474,22 +675,8 @@ export default {
         }
       }
 
-      const seen = new Set();
-      const targets = [];
-      for (const [tier, models] of Object.entries(TIER_MODELS)) {
-        for (const item of models) {
-          const id = `${item.provider}:${item.model}`;
-          if (!seen.has(id)) {
-            seen.add(id);
-            targets.push({
-              tier,
-              provider: item.provider,
-              model: item.model,
-              maxContext: item.maxContext || PROVIDERS[item.provider]?.maxContext || 128000
-            });
-          }
-        }
-      }
+      const mode = url.searchParams.get("mode") === "ping" ? "ping" : "models";
+      const targets = getRepresentativeModelsPerProvider();
 
       const results = await Promise.all(
         targets.map(async (item) => {
@@ -501,58 +688,97 @@ export default {
                 : `SKIP (${prov?.keyEnv || "Secret"} belum diisi)`;
             return {
               status: skipReason,
-              tier: item.tier,
+              metode: "-",
+              estimasi_token: 0,
               provider: item.provider,
-              model: item.model,
-              max_context: item.maxContext
+              model_perwakilan: item.model
             };
           }
 
           const apiKey = env[prov.keyEnv].trim();
           const start = Date.now();
+
           try {
+            // Langkah 1: Jika mode=models (default), coba GET /models dulu (0 token)
+            if (mode === "models") {
+              const modelsCheck = await checkProviderViaModelsEndpoint(item.provider, apiKey, env, 12000);
+              if (modelsCheck.supported) {
+                const latencyMs = Date.now() - start;
+                recordProviderHealth(item.provider, item.model, modelsCheck.ok, latencyMs, modelsCheck.error || "");
+                if (!modelsCheck.ok) {
+                  return {
+                    status: "GAGAL",
+                    metode: "GET /models (0 token)",
+                    estimasi_token: 0,
+                    latency_ms: latencyMs,
+                    provider: item.provider,
+                    alasan: modelsCheck.error
+                  };
+                }
+                return {
+                  status: "NYALA",
+                  metode: "GET /models (0 token)",
+                  estimasi_token: 0,
+                  latency_ms: latencyMs,
+                  provider: item.provider,
+                  jumlah_model_tersedia: modelsCheck.modelsCount
+                };
+              }
+            }
+
+            // Langkah 2: Mode ping ATAU fallback otomatis jika provider tidak punya endpoint /models
             const result = await executeProviderRequest(
               item.provider,
               item.model,
               apiKey,
               env,
               {
-                messages: [{ role: "user", content: "Balas 1 kata: OK" }],
-                max_tokens: 64,
-                temperature: 0.1
+                messages: [{ role: "user", content: "1" }],
+                max_tokens: 5,
+                temperature: 0
               },
-              30000
+              25000,
+              true
             );
 
             const latencyMs = Date.now() - start;
+            recordProviderHealth(
+              item.provider,
+              result.resolvedModel || item.model,
+              result.ok,
+              latencyMs,
+              result.error || ""
+            );
+
             if (!result.ok) {
               return {
                 status: "GAGAL",
+                metode: "Micro-Ping (max_tokens: 5)",
+                estimasi_token: "~2-6 token",
                 latency_ms: latencyMs,
-                tier: item.tier,
                 provider: item.provider,
                 model: item.model,
-                max_context: item.maxContext,
                 alasan: result.error
               };
             }
 
             return {
               status: "NYALA",
+              metode: "Micro-Ping (max_tokens: 5)",
+              estimasi_token: "~2-6 token",
               latency_ms: latencyMs,
-              tier: item.tier,
               provider: item.provider,
-              model: result.resolvedModel || item.model,
-              max_context: item.maxContext
+              model: result.resolvedModel || item.model
             };
           } catch (err) {
+            const latencyMs = Date.now() - start;
+            recordProviderHealth(item.provider, item.model, false, latencyMs, err.message);
             return {
               status: "GAGAL",
-              latency_ms: Date.now() - start,
-              tier: item.tier,
+              metode: mode === "models" ? "GET /models" : "Micro-Ping",
+              latency_ms: latencyMs,
               provider: item.provider,
               model: item.model,
-              max_context: item.maxContext,
               alasan: err.message
             };
           }
@@ -564,7 +790,17 @@ export default {
       const skip = results.filter((r) => r.status.startsWith("SKIP")).length;
 
       return new Response(
-        JSON.stringify({ ringkasan: { nyala, gagal, skip, total: results.length }, hasil: results }, null, 2),
+        JSON.stringify(
+          {
+            mode_pengecekan: mode === "models"
+              ? "0-Token Model Discovery (otomatis fallback micro-ping 5 token jika /models tidak ada)"
+              : "Micro-Ping Inference (prompt '1', max_tokens: 5)",
+            ringkasan: { nyala, gagal, skip, total_provider: results.length },
+            hasil: results
+          },
+          null,
+          2
+        ),
         { status: 200, headers: corsHeaders }
       );
     }
@@ -607,7 +843,13 @@ export default {
         );
       }
 
-      // Context-Aware Routing: Prioritaskan model dengan maxContext yang mencukupi ukuran prompt
+      // Prioritaskan provider yang tidak sedang dalam masa COOLDOWN
+      const healthyCandidates = activeCandidates.filter((item) => !isProviderInCooldown(item.provider));
+      if (healthyCandidates.length > 0) {
+        activeCandidates = healthyCandidates;
+      }
+
+      // Context-Aware Routing
       const requiredTokens = estimateRequiredTokens(body.messages, body.max_tokens ?? 8192);
       const contextFitCandidates = activeCandidates.filter((item) => {
         const limit = item.maxContext || PROVIDERS[item.provider]?.maxContext || 128000;
@@ -617,7 +859,6 @@ export default {
       if (contextFitCandidates.length > 0) {
         activeCandidates = contextFitCandidates;
       } else {
-        // Jika prompt sangat panjang (> limit normal), urutkan dari context window terbesar (1M token dulu)
         activeCandidates.sort((a, b) => {
           const ctxA = a.maxContext || PROVIDERS[a.provider]?.maxContext || 128000;
           const ctxB = b.maxContext || PROVIDERS[b.provider]?.maxContext || 128000;
@@ -640,6 +881,7 @@ export default {
           upstreamPayload.response_format = body.response_format;
         }
 
+        const start = Date.now();
         try {
           const result = await executeProviderRequest(
             candidate.provider,
@@ -647,25 +889,36 @@ export default {
             apiKey,
             env,
             upstreamPayload,
-            40000
+            40000,
+            false
           );
 
+          const latencyMs = Date.now() - start;
           if (!result.ok) {
+            recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, result.error);
+            console.log(`[GATEWAY FAIL] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${result.error}`);
             lastError = `[${candidate.provider}/${candidate.model}] ${result.error}`;
             continue;
           }
+
+          const finalModel = result.resolvedModel || candidate.model;
+          recordProviderHealth(candidate.provider, finalModel, true, latencyMs);
+          console.log(`[GATEWAY OK] tier=${requestedTier} provider=${candidate.provider} model=${finalModel} latency=${latencyMs}ms`);
 
           return new Response(JSON.stringify(result.data), {
             status: 200,
             headers: {
               ...corsHeaders,
               "X-Gateway-Provider": candidate.provider,
-              "X-Gateway-Model": result.resolvedModel || candidate.model,
+              "X-Gateway-Model": finalModel,
               "X-Gateway-Tier": requestedTier,
               "X-Gateway-Context-Limit": String(contextLimit)
             }
           });
         } catch (err) {
+          const latencyMs = Date.now() - start;
+          recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, err.message);
+          console.log(`[GATEWAY ERR] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${err.message}`);
           lastError = `[${candidate.provider}/${candidate.model}] ${err.message}`;
         }
       }
