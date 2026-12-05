@@ -1,11 +1,124 @@
 // =========================================================
-// RENDER RUANG BELAJAR (CLEAN & RAPIH DI HP)
+// ADAPTER DUAL-ARCHITECTURE (ZERO-REGRESSION PAYLOAD BRIDGE)
 // =========================================================
 
-// =========================================================
-// ADAPTER DUAL-ARCHITECTURE (DITAMBAHKAN TANPA MENGUBAH
-// KONFIGURASI GATEWAY, FITUR, ATAU ALUR LEGACY YANG SUDAH ADA)
-// =========================================================
+/**
+ * Mengonversi format subbab_minigame dari Worker v4.0 ke skema 08-minigame-data.js
+ */
+function mapV4MinigameToFrontend(mg) {
+  if (!mg || typeof mg !== "object") return null;
+  if (mg.tipe_game) return mg;
+
+  const type = String(mg.type || "").toLowerCase();
+  const p = mg.payload || {};
+
+  if (type === "tap_match" && Array.isArray(p.pairs)) {
+    return {
+      tipe_game: "tap_match",
+      instruksi: p.instruction || "Ketuk kartu di kiri lalu ketuk pasangannya yang sesuai di kanan.",
+      pasangan: p.pairs.map(item => ({
+        kiri: String(item.left || item.kiri || "").trim(),
+        kanan: String(item.right || item.kanan || "").trim()
+      }))
+    };
+  }
+
+  if (type === "order_sequence" && Array.isArray(p.steps)) {
+    return {
+      tipe_game: "step_sequencer",
+      instruksi: p.instruction || "Ketuk kartu tahapan secara berurutan dari langkah ke-1 hingga terakhir.",
+      langkah: p.steps.map(s => String(s || "").trim()).filter(Boolean)
+    };
+  }
+
+  if (type === "true_false_blitz" && Array.isArray(p.items)) {
+    return {
+      tipe_game: "bucket_sorter",
+      instruksi: p.instruction || "Pilah setiap pernyataan ke kategori Benar atau Salah.",
+      kategori_a: "Benar (Sesuai Konsep)",
+      kategori_b: "Salah (Keliru)",
+      kartu: p.items.map(it => ({
+        teks: String(it.statement || it.teks || "").trim(),
+        kategori: it.is_true ? "A" : "B"
+      }))
+    };
+  }
+
+  if (type === "fill_blank" && Array.isArray(p.answers)) {
+    return {
+      tipe_game: "fill_blanks",
+      instruksi: p.instruction || "Ketuk pilihan kata/simbol di bawah untuk melengkapi bagian kosong.",
+      kalimat: String(p.sentence || ""),
+      segmen: Array.isArray(p.segments) ? p.segments : undefined,
+      jawaban: p.answers.map(a => String(a || "").trim()),
+      pengecoh: Array.isArray(p.distractors) ? p.distractors.map(d => String(d || "").trim()) : ["Bukan pilihan", "Asumsi bebas"]
+    };
+  }
+
+  if (type === "spot_error" && p.faulty_statement && p.correction) {
+    return {
+      tipe_game: "spot_hoax",
+      instruksi: p.instruction || "Temukan dan ketuk 1 pernyataan yang SALAH / mengandung miskonsepsi!",
+      pernyataan: [
+        { teks: String(p.correction).trim(), hoaks: false },
+        { teks: String(p.faulty_statement).trim(), hoaks: true },
+        { teks: String(p.reason || "Konsep ini berlaku sesuai syarat dan ketentuan pada sub-bab.").trim(), hoaks: false }
+      ],
+      penjelasan_hoaks: String(p.reason || "Pernyataan tersebut keliru karena menyalahi prinsip utama sub-bab ini.").trim()
+    };
+  }
+
+  if ((type === "scenario_choice" || type === "quick_calc") && Array.isArray(p.options) && p.options.length >= 2) {
+    const correctIdx = typeof p.correct_index === "number" ? p.correct_index : 0;
+    const opsiBenar = String(p.options[correctIdx] || p.options[0] || "").trim();
+    const opsiSalah = String(p.options.find((_, i) => i !== correctIdx) || p.options[1] || "").trim();
+    const pertanyaan = type === "quick_calc"
+      ? `${p.prompt || "Hitung nilai berikut:"}${p.formula_hint ? ` (Petunjuk: ${p.formula_hint})` : ""}`
+      : `${p.scenario ? `${p.scenario} — ` : ""}${p.question || "Pilih analisis yang paling tepat:"}`;
+
+    return {
+      tipe_game: "which_one",
+      instruksi: "Ketuk satu jawaban yang paling tepat berdasarkan konsep sub-bab ini!",
+      pertanyaan: pertanyaan.trim(),
+      opsi_a: opsiBenar,
+      opsi_b: opsiSalah,
+      jawaban_benar: "A",
+      penjelasan: String(p.rationale || p.formula_hint || "Jawaban sesuai dengan penerapan konsep pada sub-bab ini.").trim()
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Mengonversi format w_tips dari Worker v4.0 ke struktur kartu 07-wtips.js
+ */
+function mapV4WTipToFrontend(w, idx) {
+  if (!w || typeof w !== "object") return null;
+  if (w.hook_title && w.tag) return w;
+
+  const fallbackTags = ["#Shortcut", "#JembatanKeledai", "#KonsepInti", "#AntiJebakan", "#Analogi", "#Mindset"];
+  const rawTag = w.tag || w.badge || fallbackTags[idx % fallbackTags.length];
+  const tag = typeof normalisasiTagWTip === "function"
+    ? normalisasiTagWTip(rawTag)
+    : fallbackTags[idx % fallbackTags.length];
+
+  const title = String(w.hook_title || w.title || `Strategi Taktis ${idx + 1}`).trim();
+  const content = String(w.explanation || w.content || "").trim();
+
+  return {
+    id: w.id || `wtip-v4-${idx + 1}`,
+    tag,
+    time_saved: w.time_saved || (tag === "#Shortcut" ? "⚡ Hemat Waktu" : "⚡ Poin UTBK"),
+    hook_title: title,
+    explanation: content,
+    l_way: String(w.l_way || "").trim(),
+    w_way: String(w.w_way || "").trim(),
+    mnemonic_story: tag === "#JembatanKeledai" ? String(w.mnemonic_story || content).trim() : "",
+    mnemonic_breakdown: Array.isArray(w.mnemonic_breakdown) ? w.mnemonic_breakdown : [],
+    condition_note: String(w.condition_note || "Gunakan sesuai syarat & konteks konsep pada soal.").trim()
+  };
+}
 
 /**
  * Jembatan Zero-Regression antara Master JSON Dual-Architecture Worker
@@ -38,7 +151,7 @@ function normalizeWebbelPayload(raw) {
       formula: f.latex || f.formula || "",
       origin: f.formula_origin || f.asal_rumus || "",
       description: f.description || "",
-      variables: f.variables || [],
+      variables: f.variables || []
     })),
     definitions: raw.definitions || [],
 
@@ -48,11 +161,11 @@ function normalizeWebbelPayload(raw) {
       index: u.chapter_index || idx + 1,
       title: u.title,
       contentHTML: buildRichUnitHTML(u, meta.domain_mode),
-      minigame: u.subbab_minigame || null,
+      minigame: mapV4MinigameToFrontend(u.subbab_minigame)
     })),
 
     // 4. Tab Pendukung (#tab-wtips, #tab-animasi, #tab-video, #tab-kuis)
-    tips: raw.w_tips || raw.tips || [],
+    tips: (raw.w_tips || raw.tips || []).map((w, idx) => mapV4WTipToFrontend(w, idx)).filter(Boolean),
     visuals: raw.visual_steps || raw.visuals || [],
     videos: raw.videos || [],
     quiz: (raw.quizzes || raw.quiz || []).map(q => ({
@@ -60,8 +173,8 @@ function normalizeWebbelPayload(raw) {
       options: q.options || [],
       answer: typeof q.correct_index === "number" ? q.correct_index : q.answer,
       bloom: q.bloom_level || "C4",
-      explanation: buildQuizExplanationHTML(q),
-    })),
+      explanation: buildQuizExplanationHTML(q)
+    }))
   };
 
   return normalized;
@@ -94,7 +207,7 @@ function buildRichUnitHTML(unit, domainMode) {
     html += `<div class="unit-concept-body" style="margin-bottom:16px;line-height:1.7;">${parseBlock(highlighted)}</div>`;
   }
 
-  // C. MicroNote Callout (Pola Claude — Mengapa aturan ini berlaku)
+  // C. MicroNote Callout (Asal-usul rumus / mengapa aturan ini berlaku)
   if (unit.micronote_callout) {
     html += `
       <div class="micronote-box" style="background:#eff6ff;border-left:4px solid #2563eb;padding:10px 14px;border-radius:8px;margin-bottom:16px;">
@@ -102,7 +215,7 @@ function buildRichUnitHTML(unit, domainMode) {
       </div>`;
   }
 
-  // D. Zero-Skip Worked Examples + Tabel M-B-S (Pola Claude — EXACT_SCIENCE / HYBRID)
+  // D. Zero-Skip Worked Examples + Tabel M-B-S (EXACT_SCIENCE / HYBRID)
   if (Array.isArray(unit.zero_skip_worked_examples) && unit.zero_skip_worked_examples.length > 0) {
     unit.zero_skip_worked_examples.forEach((ex, i) => {
       const stepsHtml = (ex.step_by_step_derivation || [])
@@ -123,7 +236,7 @@ function buildRichUnitHTML(unit, domainMode) {
     });
   }
 
-  // E. Causal-Chain Deep Mechanisms (Pola ChatGPT — NARRATIVE_DESCRIPTIVE / HYBRID)
+  // E. Causal-Chain Deep Mechanisms (NARRATIVE_DESCRIPTIVE / HYBRID)
   if (Array.isArray(unit.deep_mechanisms) && unit.deep_mechanisms.length > 0) {
     unit.deep_mechanisms.forEach(mech => {
       const steps = (mech.causal_steps || [])
@@ -302,9 +415,10 @@ function adaptDualArchitecturePayload(raw) {
     definisi_kunci: definitions,
     bab_materi: (normalized.chapters || []).map((chapter, i) => ({
       subjudul: toText(chapter.title || `Sub-Bab ${i + 1}`),
-      penjelasan: toText(chapter.contentHTML || "")
+      penjelasan: toText(chapter.contentHTML || ""),
+      isPreRenderedHTML: true
     })),
-    minigame_subbab: (normalized.chapters || []).map(chapter => chapter.minigame).filter(Boolean),
+    minigame_subbab: (normalized.chapters || []).map(chapter => chapter.minigame),
     kuis: quizzes,
     w_tips: normalized.tips || [],
     visual_interaktif: {
