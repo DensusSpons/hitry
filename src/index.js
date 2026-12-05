@@ -139,7 +139,7 @@ const TIER_MODELS = {
     { provider: "cohere", model: "command-r", maxContext: 128000 },
     { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
     { provider: "ovhcloud", model: "auto", maxContext: 128000 },
-    { provider: "cloudflare", model: "auto", maxContext: 128000 },
+    { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", maxContext: 128000 },
     { provider: "pollinations", model: "openai", maxContext: 128000 },
     { provider: "gonkabroker", model: "auto", maxContext: 131072 },
     { provider: "kilo", model: "auto", maxContext: 128000 },
