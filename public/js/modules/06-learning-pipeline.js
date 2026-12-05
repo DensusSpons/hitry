@@ -4,62 +4,39 @@
 
 /**
  * Menghubungkan frontend langsung ke Webbel Dual-Architecture Content Engine v4.0
- * pada endpoint POST /api/generate di Cloudflare Worker (dilengkapi timeout & retry).
+ * pada endpoint POST /api/generate di Cloudflare Worker.
  */
 async function panggilWebbelEngineV4(payload) {
   const baseUrl = LITELLM_BASE.replace(/\/$/, "");
-  const maxAttempts = 2;
-  let lastError = null;
+  const res = await fetch(`${baseUrl}/api/generate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${LITELLM_KEY}`
+    },
+    body: JSON.stringify(payload)
+  });
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 120000); // 120 detik untuk pipeline 3-Tier
-
-    try {
-      const res = await fetch(`${baseUrl}/api/generate`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${LITELLM_KEY}`
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        const err = new Error(errData.message || `HTTP ${res.status}`);
-        // Retry hanya untuk error server sementara (502, 503, 504)
-        if ([502, 503, 504].includes(res.status) && attempt < maxAttempts) {
-          lastError = err;
-          await new Promise(r => setTimeout(r, 1200));
-          continue;
-        }
-        throw err;
-      }
-
-      return await res.json();
-    } catch (err) {
-      clearTimeout(timeoutId);
-      lastError = err.name === "AbortError"
-        ? new Error("Waktu pemrosesan server habis (timeout 120 detik).")
-        : err;
-
-      if (attempt < maxAttempts && err.name !== "AbortError") {
-        await new Promise(r => setTimeout(r, 1200));
-        continue;
-      }
-      throw lastError;
-    }
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    data = {};
   }
 
-  throw lastError || new Error("Gagal menghubungi Webbel Content Engine.");
+  if (!res.ok) {
+    const errMsg = data.message || data.error?.message || `HTTP ${res.status}`;
+    const err = new Error(errMsg);
+    err.status = res.status;
+    throw err;
+  }
+
+  return data;
 }
 
 /**
- * Pipeline Legacy (Fallback otomatis jika server gateway hanya mendukung /v1/chat/completions)
+ * Pipeline Legacy (Fallback otomatis hanya jika server gateway tidak memiliki /api/generate -> HTTP 404)
  */
 async function prosesSatuChunkMateri(teksChunk, indeksChunk, totalChunk, arahanPengguna = "", daftarSubbabSudahAda = []) {
   const infoBagian = totalChunk > 1 ? ` (Bagian ${indeksChunk + 1} dari ${totalChunk})` : "";
@@ -70,20 +47,17 @@ async function prosesSatuChunkMateri(teksChunk, indeksChunk, totalChunk, arahanP
     ? `\nPERHATIAN — SUB-BAB BERIKUT SUDAH DIJELASKAN PADA BAGIAN SEBELUMNYA:\n${daftarSubbabSudahAda.map((j, i) => `${i + 1}. ${j}`).join("\n")}\nDILARANG keras membuat ulang atau mengulang penjelasan sub-bab di atas! Lanjutkan HANYA untuk topik/sub-bab baru yang belum dibahas.\n`
     : "";
 
-  const promptMateri = `Kamu adalah guru pendamping belajar siswa SMA di Indonesia (Kurikulum Merdeka & UTBK-SNBT).
-Tugasmu: mengolah Teks Materi Sumber${infoBagian} di bawah ini menjadi catatan belajar yang SANGAT TERSTRUKTUR, LENGKAP DARI KONSEP PALING DASAR, dan MUDAH DIPAHAMI.${blokArahan}${blokAntiUlangChunk}
+  const promptMateri = `Kamu adalah guru pendamping belajar siswa SMA di Indonesia.
+Tugasmu: mengolah Teks Materi Sumber${infoBagian} di bawah ini menjadi catatan belajar yang SANGAT TERSTRUKTUR, LENGKAP, dan MUDAH DIPAHAMI.${blokArahan}${blokAntiUlangChunk}
 
 ATURAN WAJIB:
-1. URUTAN "ZERO-TO-HERO" (BERLAKU UNTUK SEMUA MAPEL):
-   - Sub-bab pertama WAJIB membedah fondasi paling dasar / struktur penyusun terkecil / definisi akar sebelum masuk ke mekanisme atau perhitungan lanjutan.
-   - Jika topik membandingkan dua konsep/zat/peristiwa, jelaskan poin pembedanya secara eksplisit dan sistematis.
-2. KHUSUS MATERI EKSAKTA / HITUNGAN (Matematika, Fisika, Kimia, Statistika, Biologi Hitungan, Ekonomi Kuantitatif):
-   - **STANDAR BUKU PAKET SMA INDONESIA**: Wajib memakai simbol dan rumus yang diajarkan di SMA Indonesia / UTBK-SNBT (misal $[H^+]$ dan $[OH^-]$ untuk hidrolisis/penyangga, $v_0, v_t, s, E_k, E_p$ untuk Fisika), BUKAN notasi kuliah tingkat lanjut.
-   - **PERBANYAK RUMUS & ASAL-USULNYA**: Cantumkan rumus pokok, rumus turunan, variasi kasus, serta penjelasan singkat dari mana rumus tersebut diturunkan agar siswa paham konsepnya (targetkan 4–8 rumus lengkap di ===RUMUS_UTAMA===). Tulis semua rumus dengan sintaks LaTeX bersih (\`$$...$$\` untuk rumus utama dan \`$...$\` untuk simbol di dalam kalimat).
-3. ANTI-PENGULANGAN (MUNCUL SEKALI SAJA): Jelaskan setiap sub-bab, konsep, dan istilah HANYA SATU KALI secara tuntas dan padat makna. DILARANG membuat sub-bab "Kesimpulan/Penutup" di akhir materi karena ringkasan sudah ada di atas.
-4. BAHASA 100% INDONESIA: Tulis seluruh penjelasan dalam Bahasa Indonesia yang jelas dan runtut.
-5. DILARANG MENULIS MONOLOG / BAHASA INGGRIS: Langsung mulai jawabanmu persis dari baris ===JUDUL=== tanpa catatan berpikir.
-6. FORMAT PENULISAN BERSIH: Gunakan pemisah ===NAMA_BAGIAN=== dan Markdown rapi (heading ###, bullet list -, dan blockquote >).
+1. KHUSUS MATERI EKSAKTA / HITUNGAN (Matematika, Fisika, Kimia, Statistika, Biologi Hitungan, Ekonomi Kuantitatif):
+   - **PERBANYAK RUMUS**: Wajib mencantumkan SELURUH rumus pokok, rumus turunan, variasi kasus (misal: data tunggal vs kelompok, keadaan awal vs akhir, dsb.), serta rumus cepat yang terkait erat dengan topik ini (targetkan 5–10 rumus lengkap di bagian ===RUMUS_UTAMA=== dan di dalam sub-bab!). Tulis semua rumus dengan sintaks LaTeX bersih (\`$$...$$\` untuk rumus utama dan \`$...$\` untuk simbol di dalam kalimat).
+   - **PENGERTIAN / DEFINISI RINGKAS SAJA**: Untuk materi eksakta, jangan menulis definisi atau teori pengantar yang terlalu mendetail/panjang! Cukup tulis pengertian singkat 1–2 kalimat yang langsung membuat siswa paham inti konsepnya, lalu fokuskan penjelasan pada rumus-rumus, arti tiap simbol, dan contoh penerapan langkah demi langkah.
+2. ANTI-PENGULANGAN (MUNCUL SEKALI SAJA): Jelaskan setiap sub-bab, konsep, dan istilah HANYA SATU KALI secara tuntas dan padat makna. DILARANG membuat sub-bab "Kesimpulan/Penutup" di akhir materi karena ringkasan sudah ada di atas.
+3. BAHASA 100% INDONESIA: Tulis seluruh penjelasan dalam Bahasa Indonesia yang jelas dan runtut.
+4. DILARANG MENULIS MONOLOG / BAHASA INGGRIS: Langsung mulai jawabanmu persis dari baris ===JUDUL=== tanpa catatan berpikir.
+5. FORMAT PENULISAN BERSIH: Gunakan pemisah ===NAMA_BAGIAN=== dan Markdown rapi (heading ###, bullet list -, dan blockquote >).
 
 Teks Materi Sumber${infoBagian}:
 """
@@ -91,6 +65,7 @@ ${teksChunk}
 """
 
 Ikuti susunan keluaran ini secara persis (langsung mulai dari baris pertama):
+
 ===JUDUL===
 Tulis satu baris judul materi yang singkat, jelas, dan spesifik
 
@@ -102,11 +77,12 @@ Tulis 2 sampai 3 kalimat ringkasan inti materi agar siswa langsung paham gambara
 
 ===RUMUS_UTAMA===
 (Jika materi memiliki rumus/persamaan, wajib isi minimal 4–8 blok rumus lengkap dipisah tanda ---. Jika materi murni hafalan/non-eksakta tanpa rumus sama sekali, tulis: TIDAK_ADA)
+
 ### Nama Rumus 1
 - **Rumus Utama**: $$tulis_rumus_latex_utama_disini$$
 - **Rumus Turunan**: $$tulis_rumus_turunan_atau_variasi_disini$$
 - **Simbol**: $x$ = arti simbol pertama; $y$ = arti simbol kedua
-- **Kapan Dipakai**: Penjelasan singkat 1 kalimat kapan rumus ini digunakan dan asal-usul singkatnya
+- **Kapan Dipakai**: Penjelasan singkat 1 kalimat kapan rumus ini digunakan
 
 ---
 
@@ -114,17 +90,18 @@ Tulis 2 sampai 3 kalimat ringkasan inti materi agar siswa langsung paham gambara
 - **Rumus Utama**: $$tulis_rumus_latex_kedua_disini$$
 - **Rumus Turunan**: $$tulis_variasi_jika_ada$$
 - **Simbol**: $a$ = arti simbol; $b$ = arti simbol
-- **Kapan Dipakai**: Penjelasan singkat 1 kalimat kapan rumus ini digunakan dan asal-usul singkatnya
+- **Kapan Dipakai**: Penjelasan singkat 1 kalimat kapan rumus ini digunakan
 
 ===ISTILAH_KUNCI===
 - **Nama Istilah 1**: Pengertian singkat 1 kalimat yang langsung mudah dipahami
 - **Nama Istilah 2**: Pengertian singkat 1 kalimat yang langsung mudah dipahami
 
 ===MATERI_LENGKAP===
-### 1. Nama Sub-Bab Pertama (Konsep Dasar & Komponen Penyusun)
-Tulis penjelasan runtut dari dasar dalam paragraf singkat (2-3 kalimat) diikuti poin-poin terstruktur:
+### 1. Nama Sub-Bab Pertama
+Tulis penjelasan runtut dalam paragraf singkat (2-3 kalimat) diikuti poin-poin terstruktur:
 - **Poin Utama A**: Penjelasan lengkap, jelas, dan langsung ke inti konsep.
 - **Poin Utama B**: Penjelasan lengkap, jelas, dan langsung ke inti konsep.
+
 > **Contoh:** Berikan contoh konkret sesuai materi.
 > **Catatan Penting:** Tambahkan wawasan atau pendalaman konsep yang sering keluar saat ujian.
 
@@ -145,19 +122,6 @@ Judul Topik Video 3 | Fokus pembahasan yang perlu disimak | kata kunci pencarian
   return parseHasilMateriTerstruktur(raw);
 }
 
-async function jalankanDenganBatasParalel(items, batasKonkurensi, workerFn) {
-  const hasil = new Array(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(batasKonkurensi, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      hasil[idx] = await workerFn(items[idx], idx);
-    }
-  });
-  await Promise.all(workers);
-  return hasil;
-}
-
 async function mulaiProsesBelajar() {
   const teksInput = document.getElementById("material-input").value.trim();
   const adaFileLampiran = Boolean(lampiranDokumenTeks || lampiranPdfGambarList.length > 0 || lampiranGambarBase64);
@@ -169,6 +133,7 @@ async function mulaiProsesBelajar() {
 
   const overlay = document.getElementById("loading-overlay");
   overlay.classList.remove("hidden");
+
   setStepStatus(1, "active", "1. Membaca isi dokumen materi...");
   setStepStatus(2, "", "2. Menyusun materi lengkap & simulasi visual...");
   setStepStatus(3, "", "3. Membuat soal latihan bertingkat (Mudah, Sedang, Sulit)...");
@@ -184,6 +149,19 @@ async function mulaiProsesBelajar() {
       }
     } else {
       bagianDokumenAkademik.push(teksInput);
+    }
+
+    async function jalankanDenganBatasParalel(items, batasKonkurensi, workerFn) {
+      const hasil = new Array(items.length);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(batasKonkurensi, items.length) }, async () => {
+        while (cursor < items.length) {
+          const idx = cursor++;
+          hasil[idx] = await workerFn(items[idx], idx);
+        }
+      });
+      await Promise.all(workers);
+      return hasil;
     }
 
     if (lampiranPdfGambarList.length > 0) {
@@ -259,6 +237,8 @@ async function mulaiProsesBelajar() {
     setStepStatus(2, "active", "2. Menyusun materi dari konsep dasar, diagram & rumus standar SMA...");
     setStepStatus(3, "active", "3. Menyiapkan kuis HOTS & strategi W-Tips...");
 
+    let gunakanFallbackLegacy = false;
+
     try {
       const masterPayloadV4 = await panggilWebbelEngineV4({
         material: materiAkademikMurni || teksInput,
@@ -277,12 +257,39 @@ async function mulaiProsesBelajar() {
         tampilkanRuangBelajar(masterPayloadV4);
         return;
       }
+
+      throw new Error("Server mengembalikan struktur materi kosong. Silakan coba ulangi permintaan.");
     } catch (errV4) {
-      console.warn("Endpoint /api/generate beralih ke mode kompatibilitas:", errV4.message);
+      const status = Number(errV4?.status || 0);
+
+      if (status === 404 || status === 405) {
+        // Endpoint /api/generate tidak tersedia pada gateway ini -> beralih ke mode kompatibilitas
+        console.info("Endpoint /api/generate tidak ditemukan (HTTP 404), beralih ke mode kompatibilitas /v1/chat/completions.");
+        gunakanFallbackLegacy = true;
+      } else if (status === 401 || status === 403) {
+        throw new Error("Kunci akses gateway tidak valid (HTTP " + status + "). Periksa konfigurasi LITELLM_KEY.");
+      } else if (
+        status === 500 ||
+        status === 502 ||
+        status === 503 ||
+        status === 504 ||
+        errV4.name === "AbortError" ||
+        /timeout|network|failed to fetch/i.test(errV4.message || "")
+      ) {
+        // Timeout sementara / server sibuk -> hentikan tanpa memicu banjir request ulang ke gateway
+        throw new Error(
+          `Server AI sedang padat atau mengalami timeout sementara (${status ? "HTTP " + status : "koneksi terputus"}). ` +
+          `Tunggu beberapa detik lalu klik "Mulai Belajar Sekarang" kembali, atau ringkas teks input menjadi lebih pendek.`
+        );
+      } else {
+        throw errV4;
+      }
     }
 
+    if (!gunakanFallbackLegacy) return;
+
     // =========================================================================
-    // FALLBACK OTOMATIS: PIPELINE LEGACY (/v1/chat/completions)
+    // FALLBACK OTOMATIS: PIPELINE LEGACY (/v1/chat/completions - HANYA JIKA 404)
     // =========================================================================
     const chunks = pecahTeksJadiChunk(sumberTeksUtama, 14000);
     setStepStatus(1, "done", `1. Materi berhasil dibaca (${chunks.length} bagian)`);
@@ -340,32 +347,29 @@ async function mulaiProsesBelajar() {
     dataMateri.w_tips = hasilWTips;
     dataMateri.visual_interaktif = hasilVisual;
     dataMateri.minigame_subbab = hasilMinigame;
-    setStepStatus(2, "done");
 
+    setStepStatus(2, "done");
     setStepStatus(3, "active", "3. Membuat soal latihan bertingkat (Mudah, Sedang, Sulit)...");
+
     const perTier = targetJumlahSoal === 30 ? 10 : 5;
     let cntMudah = 0, cntSedang = 0, cntSulit = 0;
-
     const updateProgresSoal = () => {
       setStepStatus(3, "active", `3. Menyusun soal (5 opsi A–E): Mudah ${cntMudah}/${perTier}, Sedang ${cntSedang}/${perTier}, Sulit ${cntSulit}/${perTier}...`);
     };
     updateProgresSoal();
 
-    // Jalankan ketiga tingkat kesulitan secara paralel agar 3x lebih cepat
-    const [soalMudah, soalSedang, soalSulit] = await Promise.all([
-      buatPaketSoalTerarah("tier-menengah", "MUDAH", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
-        cntMudah = n;
-        updateProgresSoal();
-      }),
-      buatPaketSoalTerarah("tier-menengah", "SEDANG", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
-        cntSedang = n;
-        updateProgresSoal();
-      }),
-      buatPaketSoalTerarah("tier-kompleks", "SULIT", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
-        cntSulit = n;
-        updateProgresSoal();
-      })
-    ]);
+    const soalMudah = await buatPaketSoalTerarah("tier-menengah", "MUDAH", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntMudah = n;
+      updateProgresSoal();
+    });
+    const soalSedang = await buatPaketSoalTerarah("tier-menengah", "SEDANG", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntSedang = n;
+      updateProgresSoal();
+    });
+    const soalSulit = await buatPaketSoalTerarah("tier-kompleks", "SULIT", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntSulit = n;
+      updateProgresSoal();
+    });
 
     dataMateri.kuis = [...soalMudah, ...soalSedang, ...soalSulit];
     setStepStatus(3, "done");
