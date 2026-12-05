@@ -29,8 +29,32 @@ const PROVIDERS = {
   nvidia_nim: {
     url: "https://integrate.api.nvidia.com/v1/chat/completions",
     keyEnv: "NVIDIA_API_KEY",
+<<<<<<< HEAD
     maxContext: 131072,
     supportsJsonMode: false
+=======
+    maxContext: 131072
+  },
+  openrouter: {
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    keyEnv: "OPENROUTER_API_KEY",
+    maxContext: 131072
+  },
+  cohere: {
+    url: "https://api.cohere.ai/compatibility/v1/chat/completions",
+    keyEnv: "COHERE_API_KEY",
+    maxContext: 128000
+  },
+  zhipu: {
+    url: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    keyEnv: "ZHIPU_API_KEY",
+    maxContext: 128000
+  },
+  modelscope: {
+    url: "https://api-inference.modelscope.cn/v1/chat/completions",
+    keyEnv: "MODELSCOPE_API_KEY",
+    maxContext: 131072
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   },
   mistral: {
     url: "https://api.mistral.ai/v1/chat/completions",
@@ -89,11 +113,13 @@ const PROVIDERS = {
   },
   ollama: {
     url: "https://ollama.com/v1/chat/completions",
+    urlEnv: "OLLAMA_BASE_URL",
     keyEnv: "OLLAMA_API_KEY",
     urlEnv: "OLLAMA_BASE_URL",
     maxContext: 1048576,
     supportsJsonMode: false
   },
+<<<<<<< HEAD
   modelscope: {
     url: "https://api-inference.modelscope.cn/v1/chat/completions",
     keyEnv: "MODELSCOPE_API_KEY",
@@ -105,12 +131,40 @@ const PROVIDERS = {
     keyEnv: "ZHIPU_API_KEY",
     maxContext: 128000,
     supportsJsonMode: true
+=======
+  kilo: {
+    url: "https://api.kilo.ai/api/gateway/v1/chat/completions",
+    urlEnv: "KILO_BASE_URL",
+    keyEnv: "KILO_API_KEY",
+    maxContext: 128000
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   },
-  ovhcloud: {
+  ovh: {
     url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+    keyEnv: "OVH_API_KEY",
     anonymous: true,
+<<<<<<< HEAD
     maxContext: 128000,
     supportsJsonMode: false
+=======
+    maxContext: 131072
+  },
+  aionlabs: {
+    url: "https://api.aionlabs.ai/v1/chat/completions",
+    keyEnv: "AIONLABS_API_KEY",
+    maxContext: 128000
+  },
+  chutes: {
+    url: "https://llm.chutes.ai/v1/chat/completions",
+    keyEnv: "CHUTES_API_KEY",
+    maxContext: 131072
+  },
+  cline: {
+    url: "https://api.cline.bot/api/v1/chat/completions",
+    urlEnv: "CLINE_BASE_URL",
+    keyEnv: "CLINE_API_KEY",
+    maxContext: 256000
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   },
   gonkabroker: {
     url: "https://api.gonkabroker.com/v1/chat/completions",
@@ -161,13 +215,18 @@ const PROVIDERS = {
 
 // Urutan deterministik: provider tercepat & paling stabil berada di urutan teratas
 const TIER_MODELS = {
+<<<<<<< HEAD
   // Tier 1: Cepat, ringan, hemat kuota, cocok untuk klasifikasi, sanitizer, dan chat singkat
+=======
+  // Tier 1: Cepat, ringan, hemat kuota, cocok untuk klasifikasi, guardrail, dan chat singkat
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   "tier-ringan": [
     { provider: "groq", model: "llama-3.3-70b-versatile", maxContext: 131072 },
     { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
     { provider: "cerebras", model: "llama-3.3-70b", maxContext: 128000 },
     { provider: "mistral", model: "mistral-small-latest", maxContext: 128000 },
     { provider: "cohere", model: "command-r", maxContext: 128000 },
+<<<<<<< HEAD
     { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
     { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", maxContext: 128000 },
     { provider: "ovhcloud", model: "auto", maxContext: 128000 },
@@ -177,10 +236,19 @@ const TIER_MODELS = {
   ],
 
   // Tier 2: Grounded Extraction, Errata Audit, Matrix Compiler & Mini Tutor AI
+=======
+    { provider: "ovh", model: "Meta-Llama-3_3-70B-Instruct", maxContext: 131072 },
+    { provider: "pollinations", model: "openai", maxContext: 128000 },
+    { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", maxContext: 128000 }
+  ],
+
+  // Tier 2: Grounded Extractor, Errata Auditor & Mini Tutor AI
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   "tier-menengah": [
     { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
     { provider: "groq", model: "llama-3.3-70b-versatile", maxContext: 131072 },
     { provider: "cohere", model: "command-r-plus", maxContext: 128000 },
+<<<<<<< HEAD
     { provider: "mistral", model: "mistral-large-latest", maxContext: 128000 },
     { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct", maxContext: 131072 },
     { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
@@ -221,12 +289,56 @@ const TIER_MODELS = {
   "tier-vision-fallback": [
     { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", maxContext: 131072 }
+=======
+    { provider: "nvidia_nim", model: "meta/llama-3.1-70b-instruct", maxContext: 131072 },
+    { provider: "deepinfra", model: "meta-llama/Llama-3.3-70B-Instruct", maxContext: 131072 },
+    { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
+    { provider: "mistral", model: "mistral-large-latest", maxContext: 128000 },
+    { provider: "zhipu", model: "glm-4-plus", maxContext: 128000 },
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct", maxContext: 131072 },
+    { provider: "chutes", model: "Qwen/Qwen2.5-72B-Instruct", maxContext: 131072 },
+    { provider: "aionlabs", model: "aion-1.0", maxContext: 128000 },
+    { provider: "ollama", model: "qwen2.5:72b", maxContext: 1048576 },
+    { provider: "openai", model: "gpt-4o-mini", maxContext: 128000 }
+  ],
+
+  // Tier Vision: Pemrosesan gambar / OCR / diagram
+  "tier-vision": [
+    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", maxContext: 131072 },
+    { provider: "nvidia_nim", model: "meta/llama-3.2-90b-vision-instruct", maxContext: 131072 }
+  ],
+
+  // Cadangan Tier Vision jika jalur utama penuh
+  "tier-vision-fallback": [
+    { provider: "openai", model: "gpt-4o-mini", maxContext: 128000 },
+    { provider: "mistral", model: "pixtral-12b-2409", maxContext: 128000 }
+  ],
+
+  // Tier 3: Deep Reasoning untuk sintesis sub-bab mendalam, penurunan rumus & soal HOTS C4-C6
+  "tier-kompleks": [
+    { provider: "gemini", model: "gemini-2.5-pro", maxContext: 1048576 },
+    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "nvidia_nim", model: "deepseek-ai/deepseek-r1", maxContext: 131072 },
+    { provider: "deepinfra", model: "deepseek-ai/DeepSeek-V3", maxContext: 131072 },
+    { provider: "chutes", model: "deepseek-ai/DeepSeek-R1", maxContext: 131072 },
+    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct", maxContext: 131072 },
+    { provider: "ollama", model: "deepseek-v3.1:671b", maxContext: 1048576 },
+    { provider: "openai", model: "gpt-4o", maxContext: 128000 }
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   ]
 };
 
 // Daftar pola model kecil yang DILARANG KERAS dipakai sebagai kandidat utama Tier 3
 const FORBIDDEN_TIER3_PATTERNS = [
-  /7b/i, /8b/i, /3b/i, /1b/i, /mini/i, /nano/i, /lite/i, /@cf\/meta\/llama-3\.1-8b/i
+  /7b/i,
+  /8b/i,
+  /3b/i,
+  /1b/i,
+  /mini/i,
+  /nano/i,
+  /lite/i,
+  /@cf\/meta\/llama-3\.1-8b/i
 ];
 
 // Memori Passive Health Check & Circuit Breaker (bertahan selama Worker warm)
@@ -328,7 +440,6 @@ function resolveProviderUrl(providerName, env) {
     const customUrl = env[prov.urlEnv].trim();
     if (customUrl.startsWith("http")) return customUrl;
   }
-
   return prov.url;
 }
 
@@ -339,6 +450,7 @@ function resolveModelsEndpoint(providerName, env) {
   }
   const chatUrl = resolveProviderUrl(providerName, env);
   if (!chatUrl) return "";
+
   if (/\/chat\/completions\/?$/.test(chatUrl)) {
     return chatUrl.replace(/\/chat\/completions\/?$/, "/models");
   }
@@ -359,17 +471,7 @@ async function checkModelsEndpoint(providerName, apiKey, env, timeoutMs = 12000)
   if (providerName === "gemini") {
     headers["x-goog-api-key"] = apiKey;
   } else if (!prov?.anonymous && apiKey) {
-    headers["Authorization"] = `Bearer ${apiKey}`;
-  }
-
-  const res = await fetch(modelsUrl, {
-    method: "GET",
-    headers,
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-
-  if (res.status === 404 || res.status === 405) {
-    return { supported: false, ok: false, error: `HTTP ${res.status} (/models tidak tersedia)` };
+    headers["Authorization"] = `Bearer ${apiKey}`; }  const res = await fetch(modelsUrl, { method: "GET", headers, signal: AbortSignal.timeout(timeoutMs) });  if (res.status === 404 \vert{}\vert{} res.status === 405) { return { supported: false, ok: false, error: `HTTP ${res.status} (/models tidak didukung)` };
   }
 
   const rawText = await res.text();
@@ -377,19 +479,18 @@ async function checkModelsEndpoint(providerName, apiKey, env, timeoutMs = 12000)
   try {
     data = JSON.parse(rawText);
   } catch {
-    return { supported: false, ok: false, error: `Respons bukan JSON (HTTP ${res.status})` };
-  }
-
-  if (!res.ok || data.error) {
-    const errMsg = typeof data.error === "string"
-      ? data.error
-      : (data.error?.message || data.message || `HTTP ${res.status}`);
+    if (!res.ok) {
+      return { supported: true, ok: false, error: `HTTP ${res.status}` }; } return { supported: false, ok: false, error: "Respons /models bukan JSON" }; }  if (!res.ok \vert{}\vert{} data?.error) { const errMsg = data?.error?.message \vert{}\vert{} data?.message \vert{}\vert{} `HTTP ${res.status}`;
     return { supported: true, ok: false, error: errMsg };
   }
 
   const modelsList = Array.isArray(data?.data)
     ? data.data
-    : (Array.isArray(data?.models) ? data.models : (Array.isArray(data) ? data : []));
+    : Array.isArray(data?.models)
+    ? data.models
+    : Array.isArray(data)
+    ? data
+    : [];
 
   return {
     supported: true,
@@ -405,6 +506,7 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
     const modelsUrl = chatEndpoint.replace(/\/chat\/completions\/?$/, "/models");
     const headers = {};
     if (apiKey) {
+<<<<<<< HEAD
       headers["Authorization"] = `Bearer ${apiKey}`;
     }
     const res = await fetch(modelsUrl, {
@@ -441,6 +543,9 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
 // Handler Gemini Developer API (Jalur Gratis Tanpa Billing)
 async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPing = false) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+=======
+      headers["Authorization"] = `Bearer ${apiKey}`; } const res = await fetch(modelsUrl, { method: "GET", headers, signal: AbortSignal.timeout(Math.min(timeoutMs, 8000)) }); if (!res.ok) return fallbackModel \vert{}\vert{} defaultModel; const json = await res.json(); const list = Array.isArray(json?.data) ? json.data : []; if (list.length > 0) { const chatCandidate = list.find((m) => m.id && !/embed\vert{}whisper\vert{}tts\vert{}dall-e\vert{}moderation/i.test(m.id)) \vert{}\vert{} list[0]; if (chatCandidate?.id) return chatCandidate.id; } } catch { // Fallback ke fallbackModel atau defaultModel jika endpoint /models gagal } return fallbackModel \vert{}\vert{} defaultModel; }  // Handler Gemini Developer API (Jalur Gratis Tanpa Billing) async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPing = false) { const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   const systemTexts = [];
   const contents = [];
 
@@ -505,11 +610,7 @@ async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPi
   try {
     data = JSON.parse(rawText);
   } catch {
-    return { ok: false, error: `HTTP ${res.status} (Respons Gemini bukan JSON)` };
-  }
-
-  if (!res.ok || data.error) {
-    return { ok: false, error: data.error?.message || `HTTP ${res.status}` };
+    return { ok: false, error: `HTTP ${res.status} (Respons Gemini bukan JSON)` }; }  if (!res.ok \vert{}\vert{} data.error) { return { ok: false, error: data.error?.message \vert{}\vert{} `HTTP ${res.status}` };
   }
 
   const partsOut = data?.candidates?.[0]?.content?.parts || [];
@@ -563,6 +664,7 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
   }
   if (providerName === "openrouter") {
     headers["HTTP-Referer"] = "https://webbel.pages.dev";
+<<<<<<< HEAD
     headers["X-Title"] = "Webbel AI Gateway";
   }
 
@@ -612,6 +714,30 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
   const content = msgObj.content || msgObj.reasoning_content || msgObj.reasoning || "";
   if (!content.trim()) {
     return { ok: false, error: "Output kosong" };
+=======
+    headers["X-Title"] = "Webbel Multi-Provider AI Gateway";
+  }
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...upstreamPayload, model: targetModel }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: `HTTP ${res.status} (Respons bukan JSON valid)` }; }  if (!res.ok \vert{}\vert{} data.error) { const errMsg = data.error?.message \vert{}\vert{} data.message \vert{}\vert{} `HTTP ${res.status}`;
+    return { ok: false, error: errMsg };
+  }
+
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content || (typeof content === "string" && content.trim() === "")) {
+    return { ok: false, error: "Respons AI kosong" };
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   }
 
   return { ok: true, resolvedModel: targetModel, data: attempt.data };
@@ -634,6 +760,17 @@ function getRepresentativeModelsPerProvider() {
       }
     }
   }
+  for (const [providerName, prov] of Object.entries(PROVIDERS)) {
+    if (!seen.has(providerName)) {
+      seen.add(providerName);
+      list.push({
+        tier: "tier-menengah",
+        provider: providerName,
+        model: prov.fallbackModel || "auto",
+        maxContext: prov.maxContext || 128000
+      });
+    }
+  }
   return list;
 }
 
@@ -641,8 +778,13 @@ function getRepresentativeModelsPerProvider() {
 async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
   let candidateList = [...(TIER_MODELS[tierName] || TIER_MODELS["tier-ringan"])];
 
+<<<<<<< HEAD
   if (tierName === "tier-vision") {
     candidateList = [...candidateList, ...(TIER_MODELS["tier-vision-fallback"] || [])];
+=======
+  if (requestedTier === "tier-vision") {
+    candidateList = [...candidateList, ...shuffle(TIER_MODELS["tier-vision-fallback"] || [])];
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   }
 
   if (forbiddenPatterns.length > 0) {
@@ -652,6 +794,7 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
   }
 
   let activeCandidates = candidateList.filter((item) => isProviderConfigured(item.provider, env));
+
   if (activeCandidates.length === 0) {
     return {
       ok: false,
@@ -662,10 +805,10 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
 
   // Prioritaskan provider yang tidak sedang dalam masa COOLDOWN
   const healthyCandidates = activeCandidates.filter((item) => !isProviderInCooldown(item.provider));
-  if (healthyCandidates.length > 0) {
-    activeCandidates = healthyCandidates;
-  }
+  const cooldownCandidates = activeCandidates.filter((item) => isProviderInCooldown(item.provider));
+  activeCandidates = [...healthyCandidates, ...cooldownCandidates];
 
+<<<<<<< HEAD
   // Context-Aware Routing (tetap mempertahankan urutan prioritas untuk kandidat yang muat)
   const requiredTokens = estimateRequiredTokens(body.messages, body.max_tokens ?? 8192);
   const contextFitCandidates = activeCandidates.filter((item) => {
@@ -676,6 +819,11 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
   if (contextFitCandidates.length > 0) {
     activeCandidates = contextFitCandidates;
   } else {
+=======
+  // Context-Aware Routing: Jika payload butuh >135K token, utamakan model 1M context
+  const estimatedTokens = estimateRequiredTokens(body.messages, body.max_tokens || 8192);
+  if (estimatedTokens > 135000) {
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     activeCandidates.sort((a, b) => {
       const ctxA = a.maxContext || PROVIDERS[a.provider]?.maxContext || 128000;
       const ctxB = b.maxContext || PROVIDERS[b.provider]?.maxContext || 128000;
@@ -690,11 +838,16 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
     const apiKey = prov.anonymous ? "" : (env[prov.keyEnv] || "").trim();
     const contextLimit = candidate.maxContext || prov.maxContext || 128000;
 
+    if (estimatedTokens > contextLimit && activeCandidates.length > 1) {
+      continue;
+    }
+
     const upstreamPayload = {
       messages: body.messages,
       temperature: body.temperature ?? 0.25,
       max_tokens: body.max_tokens ?? 8192
     };
+
     if (body.response_format) {
       upstreamPayload.response_format = body.response_format;
     }
@@ -707,21 +860,37 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
         apiKey,
         env,
         upstreamPayload,
+<<<<<<< HEAD
         35000,
+=======
+        45000,
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
         false
       );
+
       const latencyMs = Date.now() - start;
 
       if (!result.ok) {
         recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, result.error);
+<<<<<<< HEAD
         console.log(`[GATEWAY FAIL] tier=${tierName} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${result.error}`);
         lastError = `[${candidate.provider}/${candidate.model}] ${result.error}`;
+=======
+        console.log(
+          `[GATEWAY FAIL] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${result.error}` ); lastError = `[${candidate.provider}/${candidate.model}]${result.error}`;
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
         continue;
       }
 
       const finalModel = result.resolvedModel || candidate.model;
       recordProviderHealth(candidate.provider, finalModel, true, latencyMs);
+<<<<<<< HEAD
       console.log(`[GATEWAY OK] tier=${tierName} provider=${candidate.provider} model=${finalModel} latency=${latencyMs}ms`);
+=======
+      console.log(
+        `[GATEWAY OK] tier=${requestedTier} provider=${candidate.provider} model=${finalModel} latency=${latencyMs}ms`
+      );
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 
       return {
         ok: true,
@@ -737,8 +906,13 @@ async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
     } catch (err) {
       const latencyMs = Date.now() - start;
       recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, err.message);
+<<<<<<< HEAD
       console.log(`[GATEWAY ERR] tier=${tierName} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${err.message}`);
       lastError = `[${candidate.provider}/${candidate.model}] ${err.message}`;
+=======
+      console.log(
+        `[GATEWAY ERR] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${err.message}` ); lastError = `[${candidate.provider}/${candidate.model}]${err.message}`;
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     }
   }
 
@@ -788,7 +962,12 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
 }
 
 /* ============================================================================
+<<<<<<< HEAD
    1. ADAPTER MULTI-TIER UNTUK WEBBEL DUAL-ARCHITECTURE ENGINE v4.1
+=======
+   1. ADAPTER MULTI-TIER UNTUK WEBBEL DUAL-ARCHITECTURE ENGINE v4.0
+      (Menghubungkan Tier 1/2/3 langsung ke TIER_MODELS & 22 Provider di atas)
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 ============================================================================ */
 async function callTierLLM(tier, messages, env, options = {}) {
   const {
@@ -845,7 +1024,9 @@ async function callTierLLM(tier, messages, env, options = {}) {
     }
   }
 
-  throw new Error(result.errorPayload?.error?.message || `Semua model pada Tier ${tier} (${targetTier}) gagal merespons.`);
+  throw new Error(
+    result.errorPayload?.error?.message || `Semua model pada Tier ${tier} (${targetTier}) gagal merespons.`
+  );
 }
 
 /* ============================================================================
@@ -853,13 +1034,22 @@ async function callTierLLM(tier, messages, env, options = {}) {
 ============================================================================ */
 async function fetchReferenceDiagrams(topicTitle, subject) {
   try {
-    const query = `${topicTitle} ${subject} diagram OR structure`.trim();
-    const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800&format=json&origin=*`;
+    const query = `${topicTitle}${subject} diagram OR structure`.trim();
+    const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+      query
+    )}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800&format=json&origin=*`;
+
     const res = await fetch(apiUrl, {
+<<<<<<< HEAD
       headers: { "User-Agent": "WebbelEdTech/4.1 (Educational Study Workspace)" },
       signal: AbortSignal.timeout(6000)
+=======
+      headers: { "User-Agent": "WebbelEdTechBot/4.0 (Educational Platform)" },
+      signal: AbortSignal.timeout(5000)
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     });
     if (!res.ok) return [];
+
     const data = await res.json();
     const pages = Object.values(data?.query?.pages || {});
     const validImages = [];
@@ -867,8 +1057,14 @@ async function fetchReferenceDiagrams(topicTitle, subject) {
     for (const page of pages) {
       const info = page?.imageinfo?.[0];
       const imgUrl = info?.thumburl || info?.url || "";
-      if (!imgUrl || !/\.(png|jpg|jpeg|svg)(\?|$)/i.test(imgUrl)) continue;
-      const rawTitle = (page.title || "").replace(/^File:/i, "").replace(/\.[^.]+$/, "").replace(/_/g, " ");
+      if (!imgUrl) continue;
+      if (!/\.(png|jpg|jpeg|svg|webp)(\?|$)/i.test(imgUrl)) continue;
+      if (/icon|logo|flag|map_of|commons-logo|wikimedia/i.test(imgUrl)) continue;
+
+      const rawTitle = (page.title || "")
+        .replace(/^File:/i, "")
+        .replace(/\.[^.]+$/, "")
+        .replace(/_/g, " ");
       const desc = (info?.extmetadata?.ImageDescription?.value || "")
         .replace(/<[^>]*>/g, "")
         .trim()
@@ -880,8 +1076,10 @@ async function fetchReferenceDiagrams(topicTitle, subject) {
         source_page: info?.descriptionurl || "https://commons.wikimedia.org",
         caption: desc || `Diagram referensi: ${rawTitle}`
       });
+
       if (validImages.length >= 3) break;
     }
+
     return validImages;
   } catch {
     return [];
@@ -901,9 +1099,10 @@ async function orchestrateWebbelPipeline(body, env) {
     throw new Error("Teks materi atau topik pembelajaran tidak boleh kosong.");
   }
 
-  const combinedInput = userInstruction && rawMaterial && userInstruction !== rawMaterial
-    ? `ARAHAN PENGGUNA:\n${userInstruction}\n\nTEKS MATERI SUMBER:\n${rawMaterial}`
-    : (rawMaterial || userInstruction);
+  const combinedInput =
+    userInstruction && rawMaterial && userInstruction !== rawMaterial
+      ? `ARAHAN PENGGUNA:\n${userInstruction}\n\nTEKS MATERI SUMBER:\n${rawMaterial}`
+      : rawMaterial || userInstruction;
 
   // FASE 1 (TIER 1): Klasifikasi Domain & Syllabus Blueprint (Wajib First-Principles dari Dasar)
   const heuristic = detectDomainAndSourceHeuristic(combinedInput, hasUploadedDoc);
@@ -984,31 +1183,35 @@ async function orchestrateWebbelPipeline(body, env) {
       curriculum_alignment: curriculum_alignment || ["Kurikulum Merdeka SMA/MA", "UTBK-SNBT"]
     },
     diagnostic_manifest: {
-      executive_summary: enrichmentResult.executive_summary,
+      executive_summary:
+        enrichmentResult.executive_summary ||
+        `Panduan belajar terstruktur mengenai **${title}** (${subject}) yang disusun bertahap dari konsep paling dasar hingga analisis soal HOTS.`,
       prerequisites: enrichmentResult.prerequisites || [],
       recommended_learning_path:
-        enrichmentResult.recommended_learning_path || learning_blueprint.map((u, i) => `${i + 1}. ${u.title}`),
+        enrichmentResult.recommended_learning_path ||
+        learning_blueprint.map((u, i) => `${i + 1}.${u.title}`),
       errata_summary_alert: {
         has_source_errors: (groundedDigest.errata_audit_log || []).length > 0,
-        total_corrections: (groundedDigest.errata_audit_log || []).length,
+        error_count: (groundedDigest.errata_audit_log || []).length,
         banner_message:
           (groundedDigest.errata_audit_log || []).length > 0
-            ? `Ditemukan ${(groundedDigest.errata_audit_log || []).length} kekeliruan hitung/konsep pada modul sumber dan telah dikoreksi otomatis dengan label [KOREKSI].`
-            : "Seluruh rumus, tetapan, dan referensi materi telah terverifikasi sesuai standar SMA Indonesia."
+            ? `Webbel menemukan ${(groundedDigest.errata_audit_log || []).length} kekeliruan pada modul asli dan telah menandainya dengan label [KOREKSI].`
+            : ""
       }
     },
     reference_images: referenceImages,
-    formulas: domain_mode === "NARRATIVE_DESCRIPTIVE" ? [] : (enrichmentResult.formulas || []),
+    formulas: domain_mode === "NARRATIVE_DESCRIPTIVE" ? [] : enrichmentResult.formulas || [],
     definitions: groundedDigest.definitions || [],
     learning_units: mergedLearningUnits,
     errata_audit_log: groundedDigest.errata_audit_log || [],
     w_tips: enrichmentResult.w_tips || [],
     visual_steps: enrichmentResult.visual_steps || [],
     videos: enrichmentResult.videos || [],
-    quizzes: (enrichmentResult.quizzes || []).slice(0, quizCount)
+    quizzes: (enrichmentResult.quizzes || []).slice(0, quizCount),
+    teks_sumber: combinedInput.slice(0, 36000)
   };
 
-  // FASE 4 (TIER 1 GUARDRAIL): Post-Generation Sanitizer (JSON, LaTeX, Ion, Entitas)
+  // FASE 4 (TIER 1 GUARDRAIL): Post-Generation Sanitizer (JSON, LaTeX, Ion, Entitas, Skema v4.0)
   return sanitizeMasterPayload(rawMasterPayload, combinedInput);
 }
 
@@ -1043,6 +1246,7 @@ function detectDomainAndSourceHeuristic(text, hasUploadedDoc) {
 async function runTier1ClassificationAndExpansion(text, heuristic, env) {
   const previewText = text.slice(0, 12000);
   const systemPrompt = `Kamu adalah Tier-1 Pedagogical Orchestrator Webbel AI (Kurikulum SMA Indonesia & UTBK-SNBT).
+<<<<<<< HEAD
 Tugasmu:
 1. Klasifikasikan domain_mode secara akurat:
    - "EXACT_SCIENCE": Matematika, Fisika, Kimia, Statistika, Informatika, Akuntansi/Ekonomi Kuantitatif.
@@ -1055,21 +1259,30 @@ Tugasmu:
      * Contoh Kimia (Hidrolisis & Penyangga): UNIT-1 konsep dasar & identifikasi sifat garam/komponen penyangga; UNIT-2 penurunan & penggunaan rumus $[H^+]$ / $[OH^-]$ standar buku paket SMA Indonesia; UNIT-3 perhitungan pH campuran & aplikasi.
    - Jika topik membandingkan 2+ konsep/zat/peristiwa, wajib jadwalkan unit pemetaan tabel perbandingan eksplisit.
 3. Untuk SETIAP unit, buat "webbel_narrative_hook" (analogi dunia nyata yang hangat khas maskot panda merah Webbel).
+=======
+Tugasmu menganalisis input materi/topik dan merancang Syllabus Blueprint yang wajib dimulai DARI KONSEP PALING DASAR (First-Principles) hingga aplikasi tingkat lanjut.
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 
-Kembalikan HANYA JSON valid dengan struktur:
+Aturan Domain Mode:
+- "EXACT_SCIENCE": Matematika, Fisika, Kimia, Informatika/Algoritma, Akuntansi Hitungan.
+- "NARRATIVE_DESCRIPTIVE": Biologi, Sejarah, PPKn/Hukum, Geografi, Sosiologi, Bahasa/Sastra, Ekonomi Teori.
+- "HYBRID": Gabungan kuat antara penurunan rumus/hitungan dan mekanisme konseptual/deskriptif.
+
+Kembalikan HANYA JSON valid dengan skema persis ini:
 {
   "domain_mode": "EXACT_SCIENCE | NARRATIVE_DESCRIPTIVE | HYBRID",
-  "subject": "Nama Mata Pelajaran",
-  "title": "Judul Topik Utama",
-  "curriculum_alignment": ["Capaian Pembelajaran Kurikulum Merdeka SMA", "Topik UTBK-SNBT"],
+  "source_mode": "${heuristic.source_mode}",
+  "subject": "Nama Mata Pelajaran SMA",
+  "title": "Judul Topik Lengkap & Jelas",
+  "curriculum_alignment": ["Fase E/F Kurikulum Merdeka", "UTBK-SNBT"],
   "learning_blueprint": [
     {
       "unit_id": "UNIT-1",
       "chapter_index": 1,
-      "title": "Judul Sub-Bab",
-      "focus_scope": "Rincian konsep dasar, komponen penyusun, klasifikasi, atau rumus yang wajib dibahas tuntas",
+      "title": "Bab 1: Intuisi Dasar & Mengapa Konsep Ini Ada",
+      "focus_scope": "Cakupan konsep fundamental dari nol sebelum masuk rumus/hafalan",
       "webbel_narrative_hook": {
-        "analogy_title": "Judul Analogi",
+        "analogy_title": "Judul Analogi Sehari-hari",
         "story_text": "2-3 kalimat analogi pembuka khas Webbel."
       }
     }
@@ -1090,14 +1303,16 @@ Bangun Syllabus Blueprint 6–8 Atomic Learning Units dari nol hingga mahir untu
   );
 
   const parsed = safeParseJSON(content);
+  const validDomain = ["EXACT_SCIENCE", "NARRATIVE_DESCRIPTIVE", "HYBRID"].includes(parsed.domain_mode)
+    ? parsed.domain_mode
+    : heuristic.domain_mode;
+
   return {
-    domain_mode: ["EXACT_SCIENCE", "NARRATIVE_DESCRIPTIVE", "HYBRID"].includes(parsed.domain_mode)
-      ? parsed.domain_mode
-      : heuristic.domain_mode,
+    domain_mode: validDomain,
     source_mode: heuristic.source_mode,
-    subject: parsed.subject || "Materi Belajar",
-    title: parsed.title || "Eksplorasi Konsep Terstruktur",
-    curriculum_alignment: Array.isArray(parsed.curriculum_alignment) ? parsed.curriculum_alignment : [],
+    subject: parsed.subject || "Mata Pelajaran Umum",
+    title: parsed.title || "Materi Pembelajaran Terstruktur",
+    curriculum_alignment: parsed.curriculum_alignment || ["Kurikulum Merdeka SMA/MA", "UTBK-SNBT"],
     learning_blueprint:
       Array.isArray(parsed.learning_blueprint) && parsed.learning_blueprint.length > 0
         ? parsed.learning_blueprint.slice(0, 8)
@@ -1128,6 +1343,7 @@ function semanticChunkDocument(text, domainMode) {
 ============================================================================ */
 async function runTier2GroundedExtractionAndAudit(chunks, blueprint, env) {
   const isExact = blueprint.domain_mode === "EXACT_SCIENCE" || blueprint.domain_mode === "HYBRID";
+
   const systemPrompt = `Kamu adalah Tier-2 Source-Grounded Extractor, Matrix Builder & Mathematical Auditor.
 Tugasmu pada chunk dokumen sumber ini:
 1. LOSSLESS DIGESTION: Ekstrak seluruh definisi istilah kunci, tabel kation/anion, contoh soal, angka statistik, dasar hukum/pasal UUD/UU, dan kutipan tokoh secara utuh tanpa meringkas maknanya.
@@ -1142,14 +1358,18 @@ Kembalikan HANYA JSON valid:
 {
   "definitions": [{ "term": "Istilah", "definition": "Definisi lengkap" }],
   "extracted_facts_and_rules": ["Fakta/aturan/contoh soal dari modul"],
-  "comparison_matrices": [{ "title": "Judul Tabel", "headers": ["Kolom 1", "Kolom 2"], "rows": [["...", "..."]] }],
-  "verbatim_anchors": [{ "type": "exact_regulation_or_fact", "reference": "Sumber/Pasal", "exact_content": "Isi kutipan eksak" }],
+  "comparison_matrices": [
+    { "title": "Judul Tabel", "headers": ["Aspek", "Kategori A", "Kategori B"], "rows": [["...", "...", "..."]] }
+  ],
+  "verbatim_anchors": [
+    { "type": "pasal_hukum | tetapan | tokoh | statistik", "reference": "Sumber", "exact_content": "Isi eksak" }
+  ],
   "errata_audit_log": [
     {
-      "source_location": "Bagian/Halaman di modul",
-      "original_text": "Teks atau hitungan keliru di modul",
-      "corrected_text": "Hasil koreksi terverifikasi",
-      "audit_reason": "Alasan matematis/ilmiah koreksi"
+      "location": "Bagian / Contoh Soal di Modul",
+      "original_source_claim": "Klaim keliru pada teks modul",
+      "verified_correction": "Nilai/rumus yang benar secara ilmiah",
+      "reason": "Alasan matematis/kimiawi singkat"
     }
   ]
 }`;
@@ -1162,7 +1382,7 @@ Kembalikan HANYA JSON valid:
           { role: "system", content: systemPrompt },
           {
             role: "user",
-            content: `TOPIK: ${blueprint.title} (${blueprint.subject})\nCHUNK ${idx + 1}/${chunks.length}:\n\n${chunk}`
+            content: `TOPIK: ${blueprint.title} (${blueprint.subject})\nCHUNK${idx + 1}/${chunks.length}:\n\n${chunk}`
           }
         ],
         env,
@@ -1202,13 +1422,23 @@ Kembalikan HANYA JSON valid:
 
 async function runTier2OpenEndedMatrixAndGlossary(blueprint, env) {
   const systemPrompt = `Kamu adalah Tier-2 Curriculum Glossary & Comparison Matrix Compiler (Kurikulum SMA Indonesia & UTBK-SNBT).
+<<<<<<< HEAD
 Susun glosarium istilah kunci dari konsep paling dasar, tabel perbandingan konseptual (JSON bersih tanpa ASCII table), dan jangkar fakta/regulasi/tetapan baku untuk topik berikut.
+=======
+Berdasarkan Syllabus Blueprint yang diberikan, susun:
+1. Daftar istilah fundamental ("definitions") dari konsep dasar hingga lanjut.
+2. Fakta kunci, aturan hukum/konstanta, dan syarat batas ("extracted_facts_and_rules").
+3. Tabel perbandingan terstruktur ("comparison_matrices") dalam JSON bersih.
+4. Verbatim anchors (nomor pasal UUD/UU, tetapan fisika/kimia, atau peristiwa kunci).
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 
 Kembalikan HANYA JSON valid:
 {
-  "definitions": [{ "term": "Istilah Kunci", "definition": "Definisi lugas & akurat" }],
-  "extracted_facts_and_rules": ["Aturan/tetapan/fakta kunci kurikulum SMA Indonesia & UTBK"],
-  "comparison_matrices": [{ "title": "Judul Matriks Perbandingan", "headers": ["Parameter", "Konsep A", "Konsep B"], "rows": [["...", "...", "..."]] }],
+  "definitions": [{ "term": "Istilah", "definition": "Definisi lengkap" }],
+  "extracted_facts_and_rules": ["Aturan/fakta kunci"],
+  "comparison_matrices": [
+    { "title": "Judul Perbandingan", "headers": ["Aspek", "Poin 1", "Poin 2"], "rows": [["...", "...", "..."]] }
+  ],
   "verbatim_anchors": [{ "type": "exact_regulation_or_fact", "reference": "Sumber/Tetapan/Pasal", "exact_content": "Isi terverifikasi" }],
   "errata_audit_log": []
 }`;
@@ -1243,12 +1473,21 @@ async function runTier3UnitSynthesizer(unitBatch, batchIdx, blueprint, groundedD
 
   const exactInstructions = includeExact
     ? `
+<<<<<<< HEAD
 ATURAN WAJIB ARSITEKTUR EKSAKTA (KURIKULUM SMA INDONESIA & UTBK-SNBT):
 1. KURIKULUM LOCK INDONESIA:
    - Gunakan NOTASI & ALUR RUMUS BUKU PAKET SMA INDONESIA (contoh Kimia: hitung $[H^+]$ atau $[OH^-]$ terlebih dahulu dengan akar/perbandingan mol sebelum $pH = -\\log[H^+]$; Fisika: gunakan $v_0, v_t, s, a, t$ dan $g = 10\\text{ m/s}^2$ bila sesuai konteks SMA).
    - DILARANG menggunakan rumus tingkat universitas/Barat yang tidak diajarkan di SMA Indonesia (seperti kapasitas penyangga $\\beta$ atau notasi $v_i, v_f, \\Delta x$).
 2. JELASKAN ASAL-USUL RUMUS ("micronote_callout" & "concept_explanation"):
    - Wajib jelaskan *dari mana rumus itu berasal* secara singkat dan intuitif (misal: berasal dari tetapan kesetimbangan ion air $K_w$ dibagi $K_a$ atau $K_b$) agar siswa paham asal-usulnya. Jika terkait koreksi modul pada errata_audit_log, sisipkan badge **[KOREKSI]**.
+=======
+STANDAR SAINS & HITUNGAN (WAJIB DIPATUHI):
+1. First-Principles & Standard Indonesian High School Formula Rule:
+   - Jangan langsung melempar rumus! Jelaskan dulu konsep dasarnya secara intuitif, lalu tunjukkan dari mana rumus tersebut diturunkan.
+   - WAJIB gunakan notasi & rumus standar buku paket SMA Indonesia / UTBK (misal: hidrostatis $P_h = \\rho \\cdot g \\cdot h$; pH penyangga $[\\text{H}^+] = K_a \\cdot \\frac{n_{\\text{asam}}}{n_{\\text{basa konjugasi}}}$; reaksi kation/anion dengan muatan superskrip LaTeX $\\text{Al}^{3+}$, $\\text{SO}_4^{2-}$).
+2. MicroNote Callout ("micronote_callout"):
+   - Wajib ada catatan kritis 1-2 kalimat yang menjawab "Mengapa rumus/aturan ini berlaku dan apa syarat batasnya?".
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 3. Zero-Skip Step-by-Step Solver ("zero_skip_worked_examples"):
    - Jabarkan langkah substitusi angka baris demi baris tanpa melompati operasi akar, pangkat, atau logaritma.
    - Sertakan "mbs_table" (Tabel Mula-mula, Bereaksi, Sisa atau tabel variabel terstruktur) dalam JSON bersih.
@@ -1258,10 +1497,9 @@ ATURAN WAJIB ARSITEKTUR EKSAKTA (KURIKULUM SMA INDONESIA & UTBK-SNBT):
 
   const narrativeInstructions = includeNarrative
     ? `
-ATURAN WAJIB ARSITEKTUR KONSEPTUAL & NARASI (FIRST-PRINCIPLES):
-1. DILARANG MELOMPATI KONSEP DASAR:
-   - Bedah dulu struktur penyusun terkecil, ciri pembeda, dan klasifikasi anggotanya secara lengkap sebelum membahas mekanisme lanjutan.
-   - Jika membahas makromolekul/sistem/peristiwa (seperti Asam Nukleat DNA & RNA), wajib memetakan seluruh komponen penyusunnya (3 komponen nukleotida, 5 basa nitrogen: Adenin, Guanin, Timin, Sitosin, Urasil, pengelompokan Purin vs Pirimidin, serta struktur rantai ganda vs tunggal).
+STANDAR HUMANIORA, BIOLOGI & DESKRIPTIF (WAJIB DIPATUHI):
+1. First-Principles Narrative:
+   - Bangun pemahaman dari gambaran besar dan konteks dasar sebelum masuk detail teknis/kronologi.
 2. Causal-Chain & Anchor Rule ("deep_mechanisms"):
    - Urutan kausal eksplisit: "1. Pemicu: ...", "2. Aktor/Enzim/Pasal: ...", "3. Mekanisme: ...", "4. Dampak: ...".
 3. Verbatim Source Anchors ("verbatim_source_anchors"):
@@ -1272,8 +1510,7 @@ ATURAN WAJIB ARSITEKTUR KONSEPTUAL & NARASI (FIRST-PRINCIPLES):
 
   const systemPrompt = `Kamu adalah Tier-3 Principal EdTech Pedagogical Architect untuk Webbel AI (Kurikulum SMA Indonesia & UTBK-SNBT).
 Bangun konten mendalam dari konsep paling dasar untuk batch Atomic Learning Units yang diberikan.
-${exactInstructions}
-${narrativeInstructions}
+${exactInstructions}${narrativeInstructions}
 
 ATURAN MINIGAME SUB-BAB (WAJIB UNTUK SETIAP UNIT):
 Pilih 1 dari 7 tipe minigame yang paling pas dengan konten unit:
@@ -1285,7 +1522,9 @@ Pilih 1 dari 7 tipe minigame yang paling pas dengan konten unit:
 - "scenario_choice": { "scenario": "...", "question": "...", "options": ["A", "B", "C", "D"], "correct_index": 0, "rationale": "..." }
 - "quick_calc": { "prompt": "...", "formula_hint": "...", "correct_value": "...", "unit": "...", "options": ["...", "...", "...", "..."] }
 
-Kembalikan HANYA JSON valid dengan struktur:
+Jika "errata_audit_log" memiliki temuan pada bagian ini, tandai koreksi secara eksplisit dengan **[KOREKSI]** di dalam penjelasan!
+
+Kembalikan HANYA JSON valid:
 {
   "units": [
     {
@@ -1294,10 +1533,10 @@ Kembalikan HANYA JSON valid dengan struktur:
       "title": "Judul Sub-Bab",
       "webbel_narrative_hook": {
         "analogy_title": "Judul Analogi",
-        "story_text": "Narasi pembuka khas Webbel"
+        "story_text": "Narasi pembuka yang membangun intuisi dasar"
       },
-      "concept_explanation": "Penjelasan konsep utuh dari dasar (Markdown + LaTeX $...$ / $$...$$)",
-      "micronote_callout": "Catatan mikro asal-usul rumus / mengapa aturan atau mekanisme ini bekerja demikian",
+      "core_exposition_markdown": "Penjelasan lengkap terstruktur (Markdown + KaTeX $...$ dan $$...$$)",
+      "micronote_callout": "Catatan kritis syarat batas & alasan konsep",
       "zero_skip_worked_examples": [
         {
           "problem_statement": "Soal lengkap",
@@ -1315,19 +1554,16 @@ Kembalikan HANYA JSON valid dengan struktur:
       ],
       "cognitive_traps": [
         {
-          "trap_title": "Nama Jebakan Kognitif",
-          "why_students_fail": "Kesalahan logika/aljabar yang sering terjadi",
+          "trap_title": "Nama Jebakan Umum",
+          "why_students_fail": "Kesalahan logika/hitungan yang sering terjadi",
           "resolution_rule": "Aturan anti-jebakan",
-          "mini_case_example": {
-            "case_prompt": "Studi kasus mini",
-            "case_solution": "Penyelesaian langkah demi langkah"
-          }
+          "mini_case_example": "Contoh mini sebelum & sesudah dikoreksi"
         }
       ],
       "deep_mechanisms": [
         {
           "mechanism_title": "Judul Mekanisme / Rantai Kausal",
-          "causal_steps": [
+          "causal_chain": [
             "1. Pemicu: ...",
             "2. Aktor/Enzim/Pasal: ...",
             "3. Mekanisme: ...",
@@ -1336,15 +1572,15 @@ Kembalikan HANYA JSON valid dengan struktur:
         }
       ],
       "verbatim_source_anchors": [
-        { "reference": "Sumber/Pasal/Tetapan", "exact_content": "Kutipan eksak" }
+        { "reference": "Sumber/Pasal", "exact_quote": "Kutipan eksak" }
       ],
       "comparison_matrix": {
         "title": "Tabel Perbandingan",
-        "headers": ["Aspek", "Item A", "Item B"],
+        "headers": ["Aspek", "Kategori A", "Kategori B"],
         "rows": [["...", "...", "..."]]
       },
       "subbab_minigame": {
-        "type": "tap_match | true_false_blitz | order_sequence | fill_blank | spot_error | scenario_choice | quick_calc",
+        "type": "tap_match",
         "title": "Judul Tantangan Mini Sub-Bab",
         "payload": {}
       }
@@ -1379,19 +1615,20 @@ Kembalikan HANYA JSON valid dengan struktur:
 
 async function runTier3EnrichmentAndHotsQuiz(blueprint, groundedDigest, quizCount, env) {
   const isExact = blueprint.domain_mode === "EXACT_SCIENCE" || blueprint.domain_mode === "HYBRID";
-  const systemPrompt = `Kamu adalah Tier-3 UTBK-SNBT Assessment & Pedagogical Enrichment Architect untuk Webbel AI.
-Tugasmu menyusun komponen pendukung ruang belajar serta ${quizCount} soal latihan HOTS (level kognitif C4–C6) berstandar Kurikulum SMA Indonesia & UTBK-SNBT.
 
-ATURAN WAJIB:
-1. "executive_summary": Ringkasan eksekutif 2-3 paragraf padat yang memetakan benang merah seluruh sub-bab mulai dari konsep dasar hingga aplikasi.
-2. ${
+  const systemPrompt = `Kamu adalah Tier-3 UTBK-SNBT Assessment & Pedagogical Enrichment Architect untuk Webbel AI.
+Berdasarkan Syllabus Blueprint & Grounded Facts, hasilkan paket lengkap:
+1. "executive_summary": Ringkasan eksekutif 2-3 paragraf yang merangkum gambaran besar dari konsep dasar hingga aplikasi ujian.
+2. "formulas": ${
     isExact
-      ? `"formulas": Kumpulan rumus hero utama SESUAI BUKU PAKET SMA INDONESIA dalam LaTeX bersih (misal $[H^+]$ / $[OH^-]$ terlebih dahulu untuk Kimia, bukan rumus kuliah Barat), lengkap dengan "formula_origin" (asal-usul singkat dari mana rumus diturunkan) serta daftar variabel & satuan.`
-      : `"formulas": Kosongkan array [] karena topik bersifat narasi/deskriptif.`
+      ? "Daftar rumus standar buku paket SMA Indonesia (WAJIB sertakan asal penurunan rumus di formula_origin, variabel lengkap, dan syarat batas di when_to_use)."
+      : "Kosongkan array [] karena topik ini bersifat deskriptif/humaniora."
   }
-3. "w_tips": 4-6 strategi cepat (W-Tips: jembatan keledai, pola eliminasi opsi UTBK, atau shortcut hitungan).
-4. "visual_steps": 4-6 tahapan alur proses/konsep untuk dirender pada kanvas interaktif (#tab-animasi).
-5. "videos": 3-4 rekomendasi kata kunci pencarian video pembelajaran berkualitas (Edu-Creator Indonesia seperti Pahamify, Zenius, Kok Bisa, Wardaya College, atau RuangGuru) dengan URL pencarian YouTube valid (\`https://www.youtube.com/results?search_query=...\`) agar tidak menghasilkan broken video ID.
+3. "w_tips": 6 kartu strategi taktis Webbel (1 untuk setiap tag: "#Shortcut", "#JembatanKeledai", "#KonsepInti", "#AntiJebakan", "#Analogi", "#Mindset").
+   - Untuk kartu "#Shortcut" dan "#AntiJebakan", WAJIB isi "l_way" (cara biasa yang lambat/rawan salah) dan "w_way" (cara cepat/aman khas Webbel).
+   - Untuk kartu "#JembatanKeledai", WAJIB isi "mnemonic_story" dan "mnemonic_breakdown" (array of {"code", "meaning"}).
+4. "visual_steps": 5-7 tahapan visualisasi konsep/rumus berurutan untuk kanvas interaktif.
+5. "videos": 3-4 rekomendasi topik pencarian video pembelajaran YouTube yang relevan.
 6. "quizzes": TEPAT ${quizCount} soal HOTS C4–C6 dengan 5 opsi (A–E). Setiap soal WAJIB memiliki "misconception_map" yang menjelaskan mengapa setiap opsi pengecoh salah secara konseptual!
 
 Kembalikan HANYA JSON valid:
@@ -1403,24 +1640,32 @@ Kembalikan HANYA JSON valid:
     {
       "name": "Nama Rumus Sesuai Buku Paket SMA Indonesia",
       "latex": "$$...$$",
-      "formula_origin": "Penjelasan singkat 1-2 kalimat dari mana rumus ini diturunkan (misal dari tetapan kesetimbangan K_w dan K_a/K_b)",
-      "description": "Kapan rumus ini digunakan",
-      "variables": [{ "symbol": "$[H^+]$", "meaning": "Konsentrasi ion hidrogen", "unit": "M (mol/L)" }]
+      "formula_origin": "Penjelasan singkat 1-2 kalimat dari mana rumus ini diturunkan",
+      "variables": [{ "symbol": "$x$", "meaning": "Keterangan", "unit": "Satuan SI" }],
+      "when_to_use": "Syarat batas & kapan rumus dipakai"
     }
   ],
   "w_tips": [
     {
-      "badge": "SHORTCUT UTBK | JEMBATAN KELEDAI | ANTI-JEBAKAN",
-      "title": "Judul W-Tip",
-      "content": "Penjelasan taktis & aplikatif"
+      "id": "wtip-1",
+      "tag": "#Shortcut",
+      "time_saved": "⚡ Hemat 3 Menit",
+      "hook_title": "Judul Strategi Taktis",
+      "explanation": "Penjelasan konsep & cara kerja",
+      "l_way": "Langkah panjang cara biasa (L)",
+      "w_way": "Langkah taktis cepat (W)",
+      "mnemonic_story": "",
+      "mnemonic_breakdown": [],
+      "condition_note": "Syarat batas penggunaan trik ini"
     }
   ],
   "visual_steps": [
     {
-      "step_number": 1,
-      "title": "Judul Tahap Visual",
-      "description": "Deskripsi visualisasi tahap ini",
-      "formula_or_key_label": "Label singkat pada kanvas"
+      "step_index": 1,
+      "label_pendek": "Label 2-3 kata",
+      "title": "Judul Node Visual",
+      "description": "Penjelasan singkat node",
+      "formula_or_key_label": "Rumus atau kata kunci"
     }
   ],
   "videos": [
@@ -1483,45 +1728,61 @@ function sanitizeMasterPayload(payload, sourceText) {
       .replace(/\bPasal\s+28\s*l\b/g, "Pasal 28I")
       .replace(/(?<![$\\])\b(SO4|CO3|PO4|NO3|NH4|OH|Fe|Cu|Al|Ca|Mg|Na|Cl)\^([23]?[+-])\b/g, (_, ion, charge) => {
         const formattedIon = ion.replace(/(\d+)/g, "_$1");
-        return `$\\text{${formattedIon}}^{${charge}}$`;
-      });
-  };
+        return `$\\text{${formattedIon}}^{${charge}}$`; }); };  const deepSanitize = (node) => { if (typeof node === "string") return lockLegalNumerals(node); if (Array.isArray(node)) return node.map(deepSanitize); if (node && typeof node === "object") { const out = {}; for (const [k, v] of Object.entries(node)) { out[k] = deepSanitize(v); } return out; } return node; };  const clean = deepSanitize(payload);  // 1. Selaraskan skema w_tips agar 100\% kompatibel dengan frontend 07-wtips.js const allowedTags = ["#Shortcut", "#JembatanKeledai", "#KonsepInti", "#AntiJebakan", "#Analogi", "#Mindset"]; clean.w_tips = (Array.isArray(clean.w_tips) ? clean.w_tips : []) .filter((t) => t && (t.hook_title \vert{}\vert{} t.title \vert{}\vert{} t.explanation \vert{}\vert{} t.description)) .map((t, idx) => { const rawTag = String(t.tag \vert{}\vert{} "").trim(); const normalizedTag = allowedTags.find((at) => at.toLowerCase() === rawTag.toLowerCase()) \vert{}\vert{} allowedTags[idx \% allowedTags.length]; return { id: String(t.id \vert{}\vert{} `wtip-v4-${idx + 1}`),
+        tag: normalizedTag,
+        time_saved: String(t.time_saved || "⚡ Hemat Waktu"),
+        hook_title: String(t.hook_title || t.title || `Strategi Taktis ${idx + 1}`),
+        explanation: String(t.explanation || t.description || ""),
+        l_way: String(t.l_way || ""),
+        w_way: String(t.w_way || ""),
+        mnemonic_story: String(t.mnemonic_story || ""),
+        mnemonic_breakdown: Array.isArray(t.mnemonic_breakdown)
+          ? t.mnemonic_breakdown
+              .filter((m) => m && (m.code || m.meaning))
+              .map((m) => ({ code: String(m.code || ""), meaning: String(m.meaning || "") }))
+          : [],
+        condition_note: String(t.condition_note || "Gunakan sesuai syarat batas konsep pada materi ini.")
+      };
+    });
 
-  const deepSanitize = (node) => {
-    if (typeof node === "string") return lockLegalNumerals(node);
-    if (Array.isArray(node)) return node.map(deepSanitize);
-    if (node && typeof node === "object") {
-      const out = {};
-      for (const [k, v] of Object.entries(node)) {
-        out[k] = deepSanitize(v);
-      }
-      return out;
-    }
-    return node;
-  };
+  // 2. Selaraskan skema formulas
+  clean.formulas = (Array.isArray(clean.formulas) ? clean.formulas : [])
+    .filter((f) => f && (f.name || f.latex))
+    .map((f, idx) => ({
+      name: String(f.name || `Rumus Utama ${idx + 1}`),
+      latex: String(f.latex || ""),
+      formula_origin: String(f.formula_origin || ""),
+      variables: Array.isArray(f.variables)
+        ? f.variables.map((v) => ({
+            symbol: String(v?.symbol || ""),
+            meaning: String(v?.meaning || ""),
+            unit: String(v?.unit || "")
+          }))
+        : [],
+      when_to_use: String(f.when_to_use || "")
+    }));
 
-  const clean = deepSanitize(payload);
+  // 3. Pastikan setiap learning_unit memiliki subbab_minigame valid
+  const validTypes = [
+    "tap_match",
+    "true_false_blitz",
+    "order_sequence",
+    "fill_blank",
+    "spot_error",
+    "scenario_choice",
+    "quick_calc"
+  ];
 
-  // Pastikan setiap learning_unit memiliki subbab_minigame valid
-  clean.learning_units = (clean.learning_units || []).map((unit, idx) => {
-    const validTypes = [
-      "tap_match",
-      "true_false_blitz",
-      "order_sequence",
-      "fill_blank",
-      "spot_error",
-      "scenario_choice",
-      "quick_calc"
-    ];
+  clean.learning_units = (Array.isArray(clean.learning_units) ? clean.learning_units : []).map((unit, idx) => {
     const mg = unit.subbab_minigame || {};
-    if (!validTypes.includes(mg.type) || !mg.payload) {
+    if (!validTypes.includes(mg.type) || !mg.payload || typeof mg.payload !== "object") {
       unit.subbab_minigame = {
         type: "true_false_blitz",
         title: `Cek Pemahaman Cepat: ${unit.title || `Sub-Bab ${idx + 1}`}`,
         payload: {
           statements: [
             {
-              statement: `Konsep inti pada "${unit.title}" merupakan prasyarat untuk menganalisis soal tingkat lanjut.`,
+              statement: `Konsep inti pada "${unit.title || `Sub-Bab ${idx + 1}`}" merupakan fondasi untuk menganalisis soal tingkat lanjut.`,
               is_true: true,
               explanation: "Memahami mekanisme dasar mencegah kesalahan langkah pada soal sintesis."
             }
@@ -1532,14 +1793,41 @@ function sanitizeMasterPayload(payload, sourceText) {
     return unit;
   });
 
+  // 4. Pastikan visual_steps minimal memiliki 2 tahap agar kanvas interaktif tidak pernah kosong
+  if (!Array.isArray(clean.visual_steps) || clean.visual_steps.length < 2) {
+    clean.visual_steps = clean.learning_units.slice(0, 6).map((u, idx) => ({
+      step_index: idx + 1,
+      label_pendek: String(u.title || `Tahap ${idx + 1}`).split(/[:\-–(]/)[0].trim().slice(0, 22),
+      title: String(u.title || `Tahap ${idx + 1}`), description: String(u.micronote_callout \vert{}\vert{} u.webbel_narrative_hook?.story_text \vert{}\vert{} "Konsep inti pada tahap pembelajaran ini."), formula_or_key_label: clean.formulas[idx]?.latex \vert{}\vert{} String(u.title \vert{}\vert{} `Konsep ${idx + 1}`)
+    }));
+  }
+
+  // 5. Normalisasi kuis (5 opsi, integer correct_index 0..4)
+  clean.quizzes = (Array.isArray(clean.quizzes) ? clean.quizzes : [])
+    .filter((q) => q && q.question_text && Array.isArray(q.options) && q.options.length >= 4)
+    .map((q, idx) => {
+      const opts = q.options.slice(0, 5).map((o) => String(o || ""));
+      while (opts.length < 5) {
+        opts.push(`Semua pernyataan lainnya tidak memenuhi syarat (${opts.length + 1})`); } const correctIdx = typeof q.correct_index === "number" && q.correct_index >= 0 && q.correct_index < 5 ? q.correct_index : 0; return { question_number: q.question_number \vert{}\vert{} idx + 1, bloom_level: String(q.bloom_level \vert{}\vert{} "C4").toUpperCase(), unit_ref: String(q.unit_ref \vert{}\vert{} `UNIT-${(idx % Math.max(1, clean.learning_units.length)) + 1}`),
+        question_text: String(q.question_text),
+        options: opts,
+        correct_index: correctIdx,
+        step_by_step_solution: String(q.step_by_step_solution || "Pembahasan mengikuti konsep pada materi."),
+        misconception_map: q.misconception_map && typeof q.misconception_map === "object" ? q.misconception_map : {}
+      };
+    });
+
   return clean;
 }
 
 async function handleTutorQuestion(body, env) {
   const question = (body.question || body.message || "").trim();
-  const contextSummary = (body.context || "").slice(0, 10000);
+  const contextSummary = (body.context || "").slice(0, 12000);
+  const history = Array.isArray(body.history) ? body.history.slice(-6) : [];
+
   if (!question) throw new Error("Pertanyaan untuk Webbel Tutor tidak boleh kosong.");
 
+<<<<<<< HEAD
   const { content } = await callTierLLM(
     2,
     [
@@ -1556,9 +1844,35 @@ async function handleTutorQuestion(body, env) {
     env,
     { temperature: 0.2, max_tokens: 2000 }
   );
+=======
+  const systemPrompt = `Kamu adalah Webbel Mini Tutor AI (ramah, sabar, jelas, standar kurikulum SMA Indonesia).
+Jawab pertanyaan siswa berdasarkan konteks materi di bawah ini.
+- Gunakan Bahasa Indonesia yang jernih, terstruktur, dan mudah dipahami.
+- DILARANG menampilkan tag <think> atau proses berpikir internal.
+- Jika memuat rumus matematika/kimia/fisika, gunakan LaTeX standar ($...$ di dalam kalimat dan $$...$$ untuk baris baru). Jangan membungkus rumus dengan tanda backtick (\`).
+- Kembalikan HANYA JSON valid: { "reply": "Jawaban lengkap tutor dalam Markdown + KaTeX" }
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
 
-  const parsed = safeParseJSON(content);
-  return parsed.reply || content;
+KONTEKS MATERI BELAJAR:
+${contextSummary}`;
+
+  const messages = [{ role: "system", content: systemPrompt }];
+  for (const h of history) {
+    if (h && (h.role === "user" || h.role === "assistant") && typeof h.content === "string") {
+      messages.push({ role: h.role, content: h.content.slice(0, 2000) });
+    }
+  }
+  messages.push({ role: "user", content: question });
+
+  const { content } = await callTierLLM(2, messages, env, { temperature: 0.2, max_tokens: 2000 });
+
+  const cleanedRaw = String(content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const parsed = safeParseJSON(cleanedRaw);
+  const finalReply = (parsed && typeof parsed.reply === "string" && parsed.reply.trim())
+    ? parsed.reply.trim()
+    : cleanedRaw;
+
+  return finalReply.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
 /* ============================================================================
@@ -1568,26 +1882,25 @@ function safeParseJSON(raw) {
   if (!raw) return {};
   if (typeof raw === "object") return raw;
   let cleaned = String(raw)
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
-    .replace(/\s*```$/i, "")
+    .replace(/```\s*$/i, "")
     .trim();
-
-  const firstBrace = cleaned.indexOf("{");
-  const lastBrace = cleaned.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
-  }
 
   try {
     return JSON.parse(cleaned);
-  } catch (_) {
-    const repaired = cleaned.replace(/,\s*([}\]])/g, "$1");
-    try {
-      return JSON.parse(repaired);
-    } catch (err) {
-      return {};
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      } catch {
+        return {};
+      }
     }
+    return {};
   }
 }
 
@@ -1623,18 +1936,30 @@ export default {
     const url = new URL(request.url);
 
     const corsHeaders = {
-      "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
-      "Access-Control-Expose-Headers": "X-Gateway-Provider, X-Gateway-Model, X-Gateway-Tier, X-Gateway-Context-Limit"
+      "Content-Type": "application/json; charset=utf-8"
     };
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    // 1. Endpoint cek status gateway agar titik indikator menyala hijau
+    // Helper otorisasi fleksibel (mendukung LITELLM_MASTER_KEY maupun klien browser Webbel)
+    const isAuthorizedRequest = () => {
+      const masterKey = (env.LITELLM_MASTER_KEY || "").trim();
+      if (!masterKey) return true;
+      const authHeader = (request.headers.get("Authorization") || "").trim();
+      const queryKey = (url.searchParams.get("key") || "").trim();
+      if (authHeader === `Bearer ${masterKey}` || queryKey === masterKey) return true;
+      const origin = request.headers.get("Origin") || "";
+      const secFetchSite = request.headers.get("Sec-Fetch-Site") || "";
+      if (origin === url.origin || secFetchSite === "same-origin") return true;
+      return false;
+    };
+
+    // 1. Health Check & Provider Status
     if (url.pathname === "/health/liveliness") {
       const activeProviders = Object.keys(PROVIDERS).filter((p) => isProviderConfigured(p, env));
       return new Response(
@@ -1662,16 +1987,11 @@ export default {
 
     // 1B. Endpoint Passive Health Check (0 Token - membaca catatan trafik asli)
     if (url.pathname === "/status" && request.method === "GET") {
-      const masterKey = env.LITELLM_MASTER_KEY;
-      if (masterKey) {
-        const authHeader = request.headers.get("Authorization") || "";
-        const queryKey = url.searchParams.get("key") || "";
-        if (authHeader !== `Bearer ${masterKey}` && queryKey !== masterKey) {
-          return new Response(
-            JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
-            { status: 401, headers: corsHeaders }
-          );
-        }
+      if (!isAuthorizedRequest()) {
+        return new Response(
+          JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
+          { status: 401, headers: corsHeaders }
+        );
       }
 
       const now = Date.now();
@@ -1694,11 +2014,12 @@ export default {
 
         if (record.cooldownUntil && now < record.cooldownUntil) {
           summary.cooldown++;
+          const sisaDetik = Math.ceil((record.cooldownUntil - now) / 1000);
           providersReport[providerName] = {
-            status: "COOLDOWN",
-            sisa_istirahat_detik: Math.ceil((record.cooldownUntil - now) / 1000),
+            status: `COOLDOWN (coba lagi dalam ${sisaDetik} detik)`,
             model_terakhir: record.lastModel,
-            alasan_terakhir: record.lastError,
+            terakhir_dicek: record.lastCheckedAt,
+            alasan: record.lastError,
             sukses: record.successCount,
             gagal: record.failCount
           };
@@ -1733,16 +2054,11 @@ export default {
     // - Default (/cek-api): 0 Token via GET /models (fallback micro-ping 5 token hanya jika /models tidak didukung)
     // - Mode Ping (/cek-api?mode=ping): Tes inference nyata super irit (prompt "1", max_tokens: 5)
     if (url.pathname === "/cek-api" && request.method === "GET") {
-      const masterKey = env.LITELLM_MASTER_KEY;
-      if (masterKey) {
-        const authHeader = request.headers.get("Authorization") || "";
-        const queryKey = url.searchParams.get("key") || "";
-        if (authHeader !== `Bearer ${masterKey}` && queryKey !== masterKey) {
-          return new Response(
-            JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
-            { status: 401, headers: corsHeaders }
-          );
-        }
+      if (!isAuthorizedRequest()) {
+        return new Response(
+          JSON.stringify({ error: "Akses ditolak. Tambahkan ?key=MASTER_KEY_KAMU di ujung URL." }),
+          { status: 401, headers: corsHeaders }
+        );
       }
 
       const mode = url.searchParams.get("mode") === "ping" ? "ping" : "models";
@@ -1818,7 +2134,15 @@ export default {
               recordProviderHealth(item.provider, item.model, false, latencyMs, result.error);
               return {
                 status: "GAGAL",
+<<<<<<< HEAD
                 metode: "Micro-Ping (max_tokens: 5)",
+=======
+                metode:
+                  mode === "models"
+                    ? "Fallback Micro-Ping (max_tokens: 5)"
+                    : "Micro-Ping (max_tokens: 5)",
+                estimasi_token: "~2-6 token",
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
                 latency_ms: latencyMs,
                 provider: item.provider,
                 model: item.model,
@@ -1829,7 +2153,10 @@ export default {
             recordProviderHealth(item.provider, result.resolvedModel || item.model, true, latencyMs);
             return {
               status: "NYALA",
-              metode: "Micro-Ping (max_tokens: 5)",
+              metode:
+                mode === "models"
+                  ? "Fallback Micro-Ping (max_tokens: 5)"
+                  : "Micro-Ping (max_tokens: 5)",
               estimasi_token: "~2-6 token",
               latency_ms: latencyMs,
               provider: item.provider,
@@ -1841,6 +2168,7 @@ export default {
             return {
               status: "GAGAL",
               metode: mode === "models" ? "GET /models" : "Micro-Ping",
+              estimasi_token: 0,
               latency_ms: latencyMs,
               provider: item.provider,
               model: item.model,
@@ -1857,9 +2185,10 @@ export default {
       return new Response(
         JSON.stringify(
           {
-            mode_pengecekan: mode === "models"
-              ? "0-Token Model Discovery (otomatis fallback micro-ping 5 token jika /models tidak ada)"
-              : "Micro-Ping Inference (prompt '1', max_tokens: 5)",
+            mode_pengecekan:
+              mode === "models"
+                ? "0-Token Model Discovery (otomatis fallback micro-ping 5 token jika /models tidak ada)"
+                : "Micro-Ping Inference (prompt '1', max_tokens: 5)",
             ringkasan: { nyala, gagal, skip, total_provider: results.length },
             hasil: results
           },
@@ -1872,15 +2201,11 @@ export default {
 
     // 2. Endpoint AI Gateway (OpenAI-compatible /v1/chat/completions)
     if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
-      const masterKey = env.LITELLM_MASTER_KEY;
-      if (masterKey) {
-        const authHeader = request.headers.get("Authorization") || "";
-        if (authHeader !== `Bearer ${masterKey}`) {
-          return new Response(JSON.stringify({ error: { message: "Master Key tidak valid." } }), {
-            status: 401,
-            headers: corsHeaders
-          });
-        }
+      if (!isAuthorizedRequest()) {
+        return new Response(JSON.stringify({ error: { message: "Master Key tidak valid." } }), {
+          status: 401,
+          headers: corsHeaders
+        });
       }
 
       let body;
@@ -1915,8 +2240,20 @@ export default {
       });
     }
 
+<<<<<<< HEAD
     // 2A. Endpoint Utama Webbel Dual-Architecture Content Engine v4.1 (/api/generate)
     if (request.method === "POST" && (url.pathname === "/api/generate" || url.pathname === "/generate" || url.pathname === "/")) {
+=======
+    // 2A. Endpoint Utama Webbel Dual-Architecture Content Engine v4.0 (/api/generate)
+    if (request.method === "POST" && (url.pathname === "/api/generate" || url.pathname === "/generate")) {
+      if (!isAuthorizedRequest()) {
+        return new Response(JSON.stringify({ error: true, message: "Akses tidak diizinkan." }), {
+          status: 401,
+          headers: corsHeaders
+        });
+      }
+
+>>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
       try {
         const body = await request.json();
         const result = await orchestrateWebbelPipeline(body, env);
@@ -1934,16 +2271,23 @@ export default {
 
     // 2B. Endpoint Mini Tutor AI (#tutor-card di kolom kanan index.html)
     if (request.method === "POST" && url.pathname === "/api/tutor") {
+      if (!isAuthorizedRequest()) {
+        return new Response(JSON.stringify({ error: true, message: "Akses tidak diizinkan." }), {
+          status: 401,
+          headers: corsHeaders
+        });
+      }
+
       try {
         const body = await request.json();
         const reply = await handleTutorQuestion(body, env);
-        return new Response(JSON.stringify({ answer: reply }), {
+        return new Response(JSON.stringify({ answer: reply, reply }), {
           status: 200,
           headers: corsHeaders
         });
       } catch (err) {
         return new Response(
-          JSON.stringify({ error: true, message: err.message }),
+          JSON.stringify({ error: true, message: err.message || "Mini Tutor AI sedang sibuk." }),
           { status: 500, headers: corsHeaders }
         );
       }

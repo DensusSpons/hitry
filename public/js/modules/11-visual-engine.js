@@ -1,283 +1,218 @@
-    // =========================================================
-    // GENERATOR VISUAL INTERAKTIF TERVALIDASI (100% ANTI-BLANK)
-    // =========================================================
-    function bangunFallbackVisualDariMateri(dataMateri) {
-      const tahapan = [];
-      (dataMateri.bab_materi || []).slice(0, 6).forEach((bab, idx) => {
-        const teksBersih = bersihkanNoiseDanTag(bab.penjelasan || "").replace(/[#>*`]/g, "");
-        const kalimat = teksBersih.split(/\n+/).map(s => s.trim()).filter(Boolean);
-        const deskripsi = kalimat.slice(0, 2).join(" ").slice(0, 260) || `Penjelasan konsep ${bab.subjudul}.`;
-        const contohLine = kalimat.find(k => /contoh|tuladha|misal|rumus/i.test(k)) || kalimat[2] || `Penerapan konsep ${bab.subjudul} dalam konteks materi ${dataMateri.judul}.`;
+// =========================================================
+// GENERATOR SOAL TERARAH 5 OPSI (A–E) & PENGACAK KUNCI OTOMATIS
+// =========================================================
 
-        tahapan.push({
-          label_pendek: bab.subjudul.split(/[:\-–(]/)[0].trim().slice(0, 22) || `Tahap ${idx + 1}`,
-          judul: bab.subjudul,
-          penjelasan: deskripsi,
-          contoh: contohLine.slice(0, 220)
-        });
-      });
+function acakOpsiDanKunci(opsiList, idxBenarAsli, prevIdxBenar = -1) {
+  const bersih = opsiList.slice(0, 5).map((op, i) => ({
+    text: String(op || "")
+      .replace(/^[A-E][.)\]]\s*/i, "")
+      .trim(),
+    isCorrect: i === (idxBenarAsli >= 0 && idxBenarAsli < 5 ? idxBenarAsli : 0)
+  }));
 
-      if (tahapan.length === 0) {
-        tahapan.push({
-          label_pendek: dataMateri.judul.slice(0, 22),
-          judul: dataMateri.judul,
-          penjelasan: dataMateri.ringkasan_eksekutif || "Konsep inti pembelajaran.",
-          contoh: "Pelajari setiap sub-bab untuk memahami penerapannya."
-        });
-      }
+  let kandidat = bersih.slice();
+  let hasilIdx = kandidat.findIndex(item => item.isCorrect);
 
-      return {
-        judul_visual: `Peta Konsep: ${dataMateri.judul}`,
-        subjudul_visual: "Ketuk setiap simpul konsep pada kanvas untuk melihat hubungan dan contohnya.",
-        tahapan
-      };
+  for (let attempt = 0; attempt < 8; attempt++) {
+    kandidat = bersih.slice();
+    for (let i = kandidat.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [kandidat[i], kandidat[j]] = [kandidat[j], kandidat[i]];
     }
+    hasilIdx = kandidat.findIndex(item => item.isCorrect);
+    if (hasilIdx !== prevIdxBenar) break;
+  }
 
-    async function buatDataVisualInteraktif(dataMateri, konteksBersih) {
-      const promptVisual = `Buat skenario peta alur konsep interaktif dalam Bahasa Indonesia 100% untuk materi "${dataMateri.judul}" (${dataMateri.bidang}).
-Berdasarkan materi berikut:
-"""
-${konteksBersih.slice(0, 7500)}
-"""
-Keluarkan HANYA JSON Object valid tanpa teks tambahan:
-{
-  "judul_visual": "Judul singkat peta konsep",
-  "subjudul_visual": "Satu kalimat petunjuk interaksi untuk siswa",
-  "tahapan": [
-    {
-      "label_pendek": "Label maks 3 kata",
-      "judul": "Judul lengkap tahap/konsep ke-1",
-      "penjelasan": "Penjelasan jelas 2 kalimat dalam Bahasa Indonesia",
-      "contoh": "Contoh konkret atau rumus singkat sesuai materi"
-    }
-  ]
+  return {
+    opsi: kandidat.map(item => item.text),
+    jawaban_benar: hasilIdx >= 0 ? hasilIdx : 0
+  };
 }
-Buat 4 sampai 6 tahapan yang runtut sesuai alur materi.`;
 
-      try {
-        const raw = await panggilLiteLLM("tier-ringan", [{ role: "user", content: promptVisual }], 0.2, false, 2500);
-        const parsed = await ekstrakJSONDenganAutoRepair(raw);
-        if (parsed && Array.isArray(parsed.tahapan) && parsed.tahapan.length >= 2) {
-          const tahapanValid = parsed.tahapan
-            .filter(t => t && (t.judul || t.label_pendek))
-            .slice(0, 6)
-            .map((t, idx) => ({
-              label_pendek: String(t.label_pendek || t.judul || `Konsep ${idx + 1}`).slice(0, 24),
-              judul: String(t.judul || t.label_pendek || `Konsep ${idx + 1}`),
-              penjelasan: String(t.penjelasan || ""),
-              contoh: String(t.contoh || "")
-            }));
-          if (tahapanValid.length >= 2) {
-            return {
-              judul_visual: String(parsed.judul_visual || `Peta Konsep: ${dataMateri.judul}`),
-              subjudul_visual: String(parsed.subjudul_visual || "Ketuk node pada kanvas atau gunakan tombol navigasi untuk mengamati setiap konsep."),
-              tahapan: tahapanValid
-            };
-          }
-        }
-      } catch (e) {
-        console.warn("Menggunakan generator visual otomatis dari bab materi:", e);
-      }
-      return bangunFallbackVisualDariMateri(dataMateri);
+function ekstrakBagianSoal(blok, tag, daftarTagBerikut) {
+  const penanda = `===${tag}===`;
+  const idxMulai = blok.indexOf(penanda);
+  if (idxMulai === -1) return "";
+
+  const startPos = idxMulai + penanda.length;
+  let endPos = blok.length;
+
+  for (const nextTag of daftarTagBerikut) {
+    const nextPenanda = `===${nextTag}===`;
+    const found = blok.indexOf(nextPenanda, startPos);
+    if (found !== -1 && found < endPos) {
+      endPos = found;
     }
+  }
 
-    // =========================================================
-    // MESIN KANVAS ANIMASI HTML5 (VISUALISASI RUMUS BESAR & PETA KONSEP)
-    // =========================================================
-    function mulaiMesinVisual(visualData, rumusList = []) {
-      visualDataAktif = visualData;
-      visualRumusList = Array.isArray(rumusList) ? rumusList : [];
-      visualModeAktif = visualRumusList.length > 0 ? "rumus" : "konsep";
-      visualIndexAktif = 0;
-      visualAutoplay = true;
+  return blok.slice(startPos, endPos).trim();
+}
 
-      const switcherEl = document.getElementById("visual-mode-switcher");
-      if (switcherEl) {
-        if (visualRumusList.length > 0) {
-          switcherEl.classList.remove("hidden");
-          switcherEl.querySelectorAll(".visual-mode-btn").forEach(b => {
-            b.classList.toggle("active", b.dataset.vmode === visualModeAktif);
-          });
-        } else {
-          switcherEl.classList.add("hidden");
-        }
-      }
+function parseBlokSoalTerstruktur(rawTeks, tingkatDefault, prevIdxBenarStart = -1) {
+  const teks = String(rawTeks || "")
+    .replace(/```[a-zA-Z]*\n?/g, "")
+    .replace(/```/g, "")
+    .trim();
 
-      perbaruiHeaderModeVisual();
-      document.getElementById("btn-visual-autoplay").innerText = "⏸ Jeda Otomatis";
+  const hasil = [];
+  let prevIdx = prevIdxBenarStart;
+  const polaMetaTerlarang = /catatan pengguna|instruksi tambahan|file pdf|perintah pengguna/i;
 
-      renderPanelDetailVisual();
-      mulaiLoopAnimasiKanvas();
-      resetTimerAutoplayVisual();
-    }
+  if (teks.includes("===SOAL_BARU===")) {
+    const blokList = teks.split("===SOAL_BARU===").map(b => b.trim()).filter(Boolean);
+    const urutanTag = ["PERTANYAAN", "OPSI_A", "OPSI_B", "OPSI_C", "OPSI_D", "OPSI_E", "KUNCI", "PEMBAHASAN"];
 
-    function perbaruiHeaderModeVisual() {
-      if (visualModeAktif === "rumus" && visualRumusList.length > 0) {
-        document.getElementById("visual-stage-title").innerText = `Blueprint Visual Rumus (${visualRumusList.length} Rumus)`;
-        document.getElementById("visual-stage-subtitle").innerText = "Amati struktur komponen rumus di kanvas dan kotak rumus besar di bawah ini.";
-      } else {
-        document.getElementById("visual-stage-title").innerText = (visualDataAktif && visualDataAktif.judul_visual) || "Peta Konsep Interaktif";
-        document.getElementById("visual-stage-subtitle").innerText = (visualDataAktif && visualDataAktif.subjudul_visual) || "Ketuk node pada kanvas untuk melihat detail.";
-      }
-    }
+    for (const blok of blokList) {
+      const pertanyaan = ekstrakBagianSoal(blok, "PERTANYAAN", urutanTag.slice(1))
+        .replace(/^\d+[.)]\s*/, "")
+        .trim();
+      const opsiA = ekstrakBagianSoal(blok, "OPSI_A", urutanTag.slice(2));
+      const opsiB = ekstrakBagianSoal(blok, "OPSI_B", urutanTag.slice(3));
+      const opsiC = ekstrakBagianSoal(blok, "OPSI_C", urutanTag.slice(4));
+      const opsiD = ekstrakBagianSoal(blok, "OPSI_D", urutanTag.slice(5));
+      const opsiE = ekstrakBagianSoal(blok, "OPSI_E", urutanTag.slice(6));
+      const kunciRaw = ekstrakBagianSoal(blok, "KUNCI", urutanTag.slice(7)).toUpperCase();
+      const pembahasan = ekstrakBagianSoal(blok, "PEMBAHASAN", []) || "Jawaban sesuai dengan konsep pada materi pelajaran.";
 
-    function ubahModeVisual(mode, btnEl) {
-      visualModeAktif = mode;
-      visualIndexAktif = 0;
-      document.querySelectorAll(".visual-mode-btn").forEach(b => b.classList.remove("active"));
-      if (btnEl) btnEl.classList.add("active");
-      perbaruiHeaderModeVisual();
-      renderPanelDetailVisual();
-      resetTimerAutoplayVisual();
-    }
+      const opsiMentah = [opsiA, opsiB, opsiC, opsiD, opsiE].filter(Boolean);
+      if (!pertanyaan || opsiMentah.length < 5) continue;
+      if (polaMetaTerlarang.test(pertanyaan) || opsiMentah.some(o => polaMetaTerlarang.test(o))) continue;
 
-    function bukaVisualisasiRumusTertentu(idxRumus) {
-      const tabAnimBtn = document.querySelectorAll(".ws-tab-btn")[2];
-      bukaTab("tab-animasi", tabAnimBtn);
-      if (visualRumusList.length > 0) {
-        visualModeAktif = "rumus";
-        visualIndexAktif = Math.max(0, Math.min(idxRumus, visualRumusList.length - 1));
-        const switcherEl = document.getElementById("visual-mode-switcher");
-        if (switcherEl) {
-          switcherEl.querySelectorAll(".visual-mode-btn").forEach(b => {
-            b.classList.toggle("active", b.dataset.vmode === "rumus");
-          });
-        }
-        perbaruiHeaderModeVisual();
-        renderPanelDetailVisual();
-        resetTimerAutoplayVisual();
-      }
-    }
+      const hurufMatch = kunciRaw.match(/[A-E]/);
+      const mapHuruf = { A: 0, B: 1, C: 2, D: 3, E: 4 };
+      const idxBenarAsli = hurufMatch ? mapHuruf[hurufMatch[0]] : 0;
 
-    function getDaftarItemVisualAktif() {
-      if (visualModeAktif === "rumus" && visualRumusList.length > 0) {
-        return visualRumusList;
-      }
-      return (visualDataAktif && visualDataAktif.tahapan) || [];
-    }
+      const teracak = acakOpsiDanKunci(opsiMentah, idxBenarAsli, prevIdx);
+      prevIdx = teracak.jawaban_benar;
 
-    function hentikanMesinVisual() {
-      if (visualAnimFrameId) {
-        cancelAnimationFrame(visualAnimFrameId);
-        visualAnimFrameId = null;
-      }
-      if (visualAutoTimerId) {
-        clearInterval(visualAutoTimerId);
-        visualAutoTimerId = null;
-      }
-    }
-
-    function resetTimerAutoplayVisual() {
-      if (visualAutoTimerId) clearInterval(visualAutoTimerId);
-      const list = getDaftarItemVisualAktif();
-      if (!visualAutoplay || list.length <= 1) return;
-      visualAutoTimerId = setInterval(() => {
-        if (!visualAutoplay || document.getElementById("tab-animasi").classList.contains("hidden")) return;
-        const currList = getDaftarItemVisualAktif();
-        if (currList.length === 0) return;
-        visualIndexAktif = (visualIndexAktif + 1) % currList.length;
-        renderPanelDetailVisual();
-      }, 4800);
-    }
-
-    function toggleAutoplayVisual() {
-      visualAutoplay = !visualAutoplay;
-      const btn = document.getElementById("btn-visual-autoplay");
-      btn.innerText = visualAutoplay ? "⏸ Jeda Otomatis" : "▶ Putar Otomatis";
-      if (visualAutoplay) {
-        resetTimerAutoplayVisual();
-      } else if (visualAutoTimerId) {
-        clearInterval(visualAutoTimerId);
-      }
-    }
-
-    function geserTahapVisual(arah) {
-      const list = getDaftarItemVisualAktif();
-      if (list.length === 0) return;
-      visualIndexAktif = (visualIndexAktif + arah + list.length) % list.length;
-      renderPanelDetailVisual();
-      resetTimerAutoplayVisual();
-    }
-
-    function pilihTahapVisual(idx) {
-      visualIndexAktif = idx;
-      renderPanelDetailVisual();
-      resetTimerAutoplayVisual();
-    }
-
-    function renderPanelDetailVisual() {
-      const list = getDaftarItemVisualAktif();
-      if (list.length === 0) return;
-      if (visualIndexAktif >= list.length) visualIndexAktif = 0;
-
-      const spotlightBox = document.getElementById("visual-formula-spotlight");
-      const spotlightLabel = document.getElementById("visual-formula-spotlight-label");
-      const spotlightMath = document.getElementById("visual-formula-spotlight-math");
-      const exEl = document.getElementById("visual-detail-example");
-      const pillsEl = document.getElementById("visual-step-pills");
-
-      if (visualModeAktif === "rumus" && visualRumusList.length > 0) {
-        const r = visualRumusList[visualIndexAktif];
-        document.getElementById("visual-step-counter").innerText = `Rumus ${visualIndexAktif + 1} / ${list.length}`;
-        document.getElementById("visual-detail-badge").innerText = `📐 RUMUS ${visualIndexAktif + 1} DARI ${list.length}`;
-        document.getElementById("visual-detail-title").innerText = r.nama;
-
-        if (spotlightBox && spotlightMath && spotlightLabel) {
-          spotlightBox.classList.remove("hidden");
-          spotlightLabel.innerText = `📐 VISUALISASI RUMUS • ${r.nama.toUpperCase()}`;
-          spotlightMath.innerHTML = `$$${r.rumus_latex}$$`;
-          renderKaTeXSafe(spotlightBox);
-        }
-
-        const simbolDesc = (r.simbol && r.simbol.length > 0)
-          ? r.simbol.map(s => s.simbol ? `${s.simbol}: ${s.arti}` : s.arti).join(" • ")
-          : r.kapan_dipakai;
-        renderKontenDenganMath(simbolDesc || r.kapan_dipakai || "", document.getElementById("visual-detail-desc"), false);
-
-        if (r.turunan || r.kapan_dipakai) {
-          exEl.classList.remove("hidden");
-          const isiEx = r.turunan
-            ? `<strong>Variasi / Turunan:</strong> ${r.turunan}<br><strong>Kapan Dipakai:</strong> ${r.kapan_dipakai}`
-            : `<strong>Kapan Dipakai:</strong> ${r.kapan_dipakai}`;
-          renderKontenDenganMath(isiEx, exEl, false);
-        } else {
-          exEl.classList.add("hidden");
-        }
-
-        pillsEl.innerHTML = "";
-        list.forEach((itemR, idx) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "v-step-pill" + (idx === visualIndexAktif ? " active" : "");
-          b.innerText = `${idx + 1}. ${itemR.nama.slice(0, 22)}`;
-          b.onclick = () => pilihTahapVisual(idx);
-          pillsEl.appendChild(b);
-        });
-        return;
-      }
-
-      if (spotlightBox) spotlightBox.classList.add("hidden");
-      const item = list[visualIndexAktif] || list[0];
-
-      document.getElementById("visual-step-counter").innerText = `Tahap ${visualIndexAktif + 1} / ${list.length}`;
-      document.getElementById("visual-detail-badge").innerText = `KONSEP ${visualIndexAktif + 1} DARI ${list.length}`;
-      document.getElementById("visual-detail-title").innerText = item.judul;
-      renderKontenDenganMath(item.penjelasan || "", document.getElementById("visual-detail-desc"), false);
-
-      if (item.contoh) {
-        exEl.classList.remove("hidden");
-        renderKontenDenganMath(`**Contoh / Penerapan:** ${item.contoh}`, exEl, false);
-      } else {
-        exEl.classList.add("hidden");
-      }
-
-      pillsEl.innerHTML = "";
-      list.forEach((t, idx) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "v-step-pill" + (idx === visualIndexAktif ? " active" : "");
-        b.innerText = `${idx + 1}. ${t.label_pendek}`;
-        b.onclick = () => pilihTahapVisual(idx);
-        pillsEl.appendChild(b);
+      hasil.push({
+        tingkat: tingkatDefault.toUpperCase(),
+        pertanyaan,
+        opsi: teracak.opsi,
+        jawaban_benar: teracak.jawaban_benar,
+        pembahasan: pembahasan.trim()
       });
     }
+  }
+
+  // Fallback apabila model mengembalikan format JSON
+  if (hasil.length === 0) {
+    try {
+      const jsonClean = typeof bersihkanStringJSON === "function" ? bersihkanStringJSON(teks) : teks;
+      const parsed = JSON.parse(jsonClean);
+      const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.soal) ? parsed.soal : []);
+
+      for (const item of arr) {
+        if (!item || typeof item.pertanyaan !== "string" || !Array.isArray(item.opsi) || item.opsi.length < 5) continue;
+        if (polaMetaTerlarang.test(item.pertanyaan)) continue;
+
+        const teracak = acakOpsiDanKunci(item.opsi, Number(item.jawaban_benar) || 0, prevIdx);
+        prevIdx = teracak.jawaban_benar;
+
+        hasil.push({
+          tingkat: tingkatDefault.toUpperCase(),
+          pertanyaan: item.pertanyaan.trim(),
+          opsi: teracak.opsi,
+          jawaban_benar: teracak.jawaban_benar,
+          pembahasan: String(item.pembahasan || "Jawaban sesuai konsep pada materi pelajaran.").trim()
+        });
+      }
+    } catch {}
+  }
+
+  return hasil;
+}
+
+async function buatPaketSoalTerarah(tierAwal, tingkat, jumlahTarget, judulMateri, mapel, konteksMateriBersih, onProgress = null) {
+  const panduanTingkat = {
+    "MUDAH": `TINGKAT MUDAH (Pemahaman Konsep & Fakta Dasar):
+- Menguji definisi, simbol, fungsi dasar, identifikasi konsep, atau perhitungan satu langkah sederhana dari materi.`,
+    "SEDANG": `TINGKAT SEDANG (Penerapan Konsep & Hubungan Antarbagian):
+- Menguji penerapan rumus/prinsip pada situasi baru, perbandingan dua konsep, atau penentuan langkah yang tepat.`,
+    "SULIT": `TINGKAT SULIT / HOTS (Analisis Kasus, Evaluasi & Sintesis Multi-Langkah):
+- Sajikan studi kasus, data percobaan, atau permasalahan kontekstual yang menuntut analisis mendalam sebelum menyimpulkan jawaban.`
+  };
+
+  const terkumpul = [];
+  const tiers = [tierAwal, "tier-menengah", "tier-kompleks"];
+
+  for (let attempt = 0; attempt < 3 && terkumpul.length < jumlahTarget; attempt++) {
+    const sisa = jumlahTarget - terkumpul.length;
+    const daftarSudahAda = terkumpul.length > 0
+      ? `\nJANGAN MENGULANG PERTANYAAN BERIKUT:\n${terkumpul.map((s, i) => `${i + 1}. ${s.pertanyaan}`).join("\n")}\n`
+      : "";
+
+    const promptKuis = `Kamu adalah pembuat soal ujian SMA/UTBK-SNBT profesional untuk mata pelajaran ${mapel}.
+Buat tepat ${sisa} soal pilihan ganda 5 OPSI (A, B, C, D, E) tingkat ${tingkat} dalam BAHASA INDONESIA yang 100% menguji substansi akademik materi berikut.
+
+${panduanTingkat[tingkat] || panduanTingkat.SEDANG}
+${daftarSudahAda}
+
+ATURAN MUTLAK:
+1. WAJIB 5 OPSI JAWABAN (OPSI_A sampai OPSI_E): Setiap soal harus memiliki tepat 5 pilihan jawaban yang masuk akal, homogen, setara panjangnya, dan hanya 1 jawaban paling benar.
+2. DISTRIBUSI KUNCI ACAK: Variasikan letak jawaban benar secara merata di antara A, B, C, D, dan E (JANGAN semua A atau semua C).
+3. FORMAT MATEMATIKA/SAINS: Gunakan LaTeX $...$ untuk rumus atau simbol ilmiah (contoh: $\\frac{1}{2}mv^2$).
+4. GUNAKAN FORMAT PEMISAH TAG BERIKUT (JANGAN gunakan JSON atau Markdown codeblock):
+
+===SOAL_BARU===
+===PERTANYAAN===
+Tulis pertanyaan lengkap di sini
+===OPSI_A===
+Teks pilihan A
+===OPSI_B===
+Teks pilihan B
+===OPSI_C===
+Teks pilihan C
+===OPSI_D===
+Teks pilihan D
+===OPSI_E===
+Teks pilihan E
+===KUNCI===
+A atau B atau C atau D atau E
+===PEMBAHASAN===
+Penjelasan langkah demi langkah mengapa kunci tersebut benar.
+
+MATERI ACUAN ("${judulMateri}"):
+"""
+${konteksMateriBersih.slice(0, 11000)}
+"""`;
+
+    try {
+      const raw = await panggilLiteLLM(
+        tiers[attempt % tiers.length],
+        [{ role: "user", content: promptKuis }],
+        0.35,
+        false,
+        4200
+      );
+
+      const prevIdx = terkumpul.length > 0 ? terkumpul[terkumpul.length - 1].jawaban_benar : -1;
+      const batchBaru = parseBlokSoalTerstruktur(raw, tingkat, prevIdx);
+
+      for (const soalBaru of batchBaru) {
+        if (terkumpul.length >= jumlahTarget) break;
+        const duplikat = terkumpul.some(s => s.pertanyaan.toLowerCase() === soalBaru.pertanyaan.toLowerCase());
+        if (!duplikat) {
+          terkumpul.push(soalBaru);
+        }
+      }
+
+      if (typeof onProgress === "function") {
+        onProgress(terkumpul.length);
+      }
+    } catch (err) {
+      console.warn(`Percobaan ${attempt + 1} soal ${tingkat} gagal:`, err);
+    }
+  }
+
+  return terkumpul.slice(0, jumlahTarget);
+}
+
+function setStepStatus(nomor, status, customText = null) {
+  const el = document.getElementById(`step-${nomor}`);
+  if (!el) return;
+  el.className = "step-item " + status;
+  const teksAsli = customText || el.innerText.replace(/^[⏳✅⚪]\s*/, "");
+  const ikon = status === "done" ? "✅" : status === "active" ? "⏳" : "⚪";
+  el.innerText = `${ikon} ${teksAsli}`;
+}
