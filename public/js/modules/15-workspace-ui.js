@@ -34,7 +34,6 @@ function tampilkanRuangBelajar(data) {
   if (listRumus.length > 0) {
     const cardsRumusHtml = listRumus.map((r, rIdx) => {
       const cleanLatex = String(r.rumus_latex || "").replace(/^\$+|\$+$/g, "").trim();
-
       const simbolChips = (r.simbol && r.simbol.length > 0)
         ? `<div class="formula-symbols-grid">
             ${r.simbol.map(s => `
@@ -144,6 +143,7 @@ function tampilkanRuangBelajar(data) {
   const toolbarWrapper = document.getElementById("chapters-toolbar-wrapper");
   const chaptersEl = document.getElementById("chapters-container");
   chaptersEl.innerHTML = "";
+
   const daftarBab = data.bab_materi || [];
 
   // Siapkan data minigame per sub-bab (gunakan fallback otomatis jika sesi lama belum punya)
@@ -183,8 +183,8 @@ function tampilkanRuangBelajar(data) {
     const card = document.createElement("div");
     card.className = "chapter-card";
     card.id = `chapter-card-${idx}`;
-    const teksBersihBab = bersihkanNoiseDanTag(bab.penjelasan || "");
 
+    const teksBersihBab = bersihkanNoiseDanTag(bab.penjelasan || "");
     card.innerHTML = `
       <button type="button" class="chapter-header-btn" aria-expanded="true" onclick="toggleLaciSubbab(${idx})">
         <div class="chapter-header-left">
@@ -214,8 +214,13 @@ function tampilkanRuangBelajar(data) {
         </div>
       </div>
     `;
-
-    renderKontenDenganMath(teksBersihBab, card.querySelector(".chapter-body"), false);
+    const chapterBodyEl = card.querySelector(".chapter-body");
+    if (bab.isPreRenderedHTML) {
+      chapterBodyEl.innerHTML = teksBersihBab;
+      renderKaTeXSafe(chapterBodyEl);
+    } else {
+      renderKontenDenganMath(teksBersihBab, chapterBodyEl, false);
+    }
     chaptersEl.appendChild(card);
     renderMinigameSubbab(idx);
   });
@@ -250,6 +255,7 @@ function tampilkanRuangBelajar(data) {
     : konversiTipsLamaKeWTips(data);
   wTipFilterTag = "#Semua";
   wTipModeSKS = false;
+
   const sksBtnReset = document.getElementById("btn-toggle-sks");
   if (sksBtnReset) {
     sksBtnReset.classList.remove("active");
@@ -257,6 +263,7 @@ function tampilkanRuangBelajar(data) {
   }
   const sksBannerReset = document.getElementById("sks-active-banner");
   if (sksBannerReset) sksBannerReset.classList.add("hidden");
+
   document.querySelectorAll(".wtip-filter-btn").forEach(b => {
     b.classList.toggle("active", b.dataset.tag === "#Semua");
   });
@@ -292,6 +299,7 @@ function tampilkanRuangBelajar(data) {
 function bukaTab(tabId, btnEl) {
   document.querySelectorAll(".tab-pane").forEach(p => p.classList.add("hidden"));
   document.querySelectorAll(".ws-tab-btn").forEach(b => b.classList.remove("active"));
+
   document.getElementById(tabId).classList.remove("hidden");
   if (btnEl) btnEl.classList.add("active");
 
