@@ -1,44 +1,36 @@
 // =========================================================
 // KOMUNIKASI DENGAN LITELLM GATEWAY
 // =========================================================
-async function kirimRequestTunggal(tierModel, messages, temperature, jsonMode, maxTokens = 8192, timeoutMs = 55000) {
+
+async function kirimRequestTunggal(tierModel, messages, temperature, jsonMode, maxTokens = 8192) {
   const payload = {
     model: tierModel,
     messages: messages,
     temperature: temperature,
     max_tokens: maxTokens
   };
+
   if (jsonMode) {
     payload.response_format = { type: "json_object" };
   }
 
-  const controller = new AbortController();
-  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  const res = await fetch(getChatCompletionsUrl(), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${LITELLM_KEY}`
+    },
+    body: JSON.stringify(payload)
+  });
 
-  let res;
+  const rawText = await res.text();
+  let data = {};
   try {
-    res = await fetch(getChatCompletionsUrl(), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${LITELLM_KEY}`
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    });
-  } catch (fetchErr) {
-    clearTimeout(timerId);
-    if (fetchErr.name === "AbortError") {
-      const errTimeout = new Error(`Waktu tunggu habis (${Math.round(timeoutMs / 1000)} detik) pada ${tierModel}`);
-      errTimeout.status = 504;
-      throw errTimeout;
-    }
-    throw fetchErr;
-  } finally {
-    clearTimeout(timerId);
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    data = {};
   }
 
-  const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
     const errMsg = data.error?.message || data.message || `HTTP ${res.status}`;
     const err = new Error(errMsg);
@@ -55,29 +47,43 @@ async function kirimRequestTunggal(tierModel, messages, temperature, jsonMode, m
   }
 
   if (!teksOutput || teksOutput.trim().length === 0) {
-    throw new Error("Respons model kosong, beralih ke jalur cadangan...");
+    const emptyErr = new Error("Respons model kosong");
+    emptyErr.status = 502;
+    throw emptyErr;
   }
 
   return teksOutput;
 }
 
-async function panggilLiteLLM(tierModel, messages, temperature = 0.25, jsonMode = false, maxTokens = 8192) {
-  const petaFallbackMenurun = {
+function susunHierarkiFallbackMenurun(tierAwal) {
+  const petaHierarki = {
     "tier-kompleks": ["tier-kompleks", "tier-menengah", "tier-ringan"],
     "tier-menengah": ["tier-menengah", "tier-ringan"],
     "tier-ringan": ["tier-ringan"],
     "tier-vision": ["tier-vision"]
   };
 
-  const urutanTier = petaFallbackMenurun[tierModel] || [tierModel, "tier-menengah", "tier-ringan"];
+  if (petaHierarki[tierAwal]) {
+    return petaHierarki[tierAwal];
+  }
 
+  return [tierAwal, "tier-ringan"];
+}
+
+async function panggilLiteLLM(tierModel, messages, temperature = 0.25, jsonMode = false, maxTokens = 8192) {
+  const urutanTier = susunHierarkiFallbackMenurun(tierModel);
   let errorTerakhir = null;
+
   for (let i = 0; i < urutanTier.length; i++) {
     const tierSaatIni = urutanTier[i];
+    const punyaCadanganBerikutnya = i < urutanTier.length - 1;
+
     try {
       return await kirimRequestTunggal(tierSaatIni, messages, temperature, jsonMode, maxTokens);
     } catch (err) {
       errorTerakhir = err;
+
+      // Jika gagal validasi JSON (HTTP 400), coba ulang 1x tanpa response_format pada tier yang sama
       if (jsonMode && (err.status === 400 || /json_validate_failed|Failed to validate JSON/i.test(err.message))) {
         try {
           return await kirimRequestTunggal(tierSaatIni, messages, temperature, false, maxTokens);
@@ -85,8 +91,14 @@ async function panggilLiteLLM(tierModel, messages, temperature = 0.25, jsonMode 
           errorTerakhir = errRetry;
         }
       }
-      if (i < urutanTier.length - 1) {
-        console.warn(`Tier ${tierSaatIni} gagal (${errorTerakhir.message}), beralih ke ${urutanTier[i + 1]}...`);
+
+      // Hentikan segera jika error autentikasi gateway (401/403)
+      if (errorTerakhir.status === 401 || errorTerakhir.status === 403) {
+        break;
+      }
+
+      if (punyaCadanganBerikutnya) {
+        console.warn(`[Webbel Gateway] Jalur ${tierSaatIni} padat (${errorTerakhir.message}), beralih ke ${urutanTier[i + 1]}...`);
       }
     }
   }
