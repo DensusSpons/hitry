@@ -1,15 +1,15 @@
 /**
- * Multi-Provider AI Gateway + WEBBEL DUAL-ARCHITECTURE CONTENT ENGINE v4.0 (Cloudflare Worker)
- * 22 Provider Aktif + Context-Aware Routing + Ultra-Low-Token Health Check
+ * Multi-Provider AI Gateway + WEBBEL DUAL-ARCHITECTURE CONTENT ENGINE v4.1 (Cloudflare Worker)
+ * 23 Provider Aktif + Deterministic Priority Routing + Auto-Downgrade Tier + Anti-Timeout Pipeline
  *
  * Endpoint Gateway & Health Check:
  * 1. GET /cek-api              -> Mode default (0 Token): Cek validitas key via GET /models (fallback micro-ping 5 token jika /models tidak tersedia)
  * 2. GET /cek-api?mode=ping    -> Mode tes inference nyata super irit (~2-6 token per provider, 1 model perwakilan per provider)
  * 3. GET /status               -> Passive Health Check (0 Token): Lihat status NYALA / COOLDOWN dari riwayat chat asli user
  * 4. GET /health/liveliness    -> Cek daftar provider yang aktif terkonfigurasi
- * 5. GET /health               -> Cek status Webbel Dual-Architecture Content Engine v4.0
+ * 5. GET /health               -> Cek status Webbel Dual-Architecture Content Engine v4.1
  * 6. POST /v1/chat/completions -> OpenAI-Compatible Multi-Provider Gateway
- * 7. POST /api/generate        -> Webbel Dual-Architecture Pipeline v4.0 (First-Principles + Standar SMA Indonesia + Wikimedia Diagram + HOTS Quiz)
+ * 7. POST /api/generate        -> Webbel Dual-Architecture Pipeline v4.1 (First-Principles + Standar SMA Indonesia + Wikimedia Diagram + HOTS Quiz)
  * 8. POST /api/tutor           -> Webbel Mini Tutor AI Tier-2 (#tutor-card)
  */
 
@@ -17,177 +17,214 @@ const PROVIDERS = {
   gemini: {
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     keyEnv: "GEMINI_API_KEY",
-    maxContext: 1048576
+    maxContext: 1048576,
+    supportsJsonMode: true
   },
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
     keyEnv: "GROQ_API_KEY",
-    maxContext: 131072
+    maxContext: 131072,
+    supportsJsonMode: true
   },
   nvidia_nim: {
     url: "https://integrate.api.nvidia.com/v1/chat/completions",
     keyEnv: "NVIDIA_API_KEY",
-    maxContext: 131072
-  },
-  openrouter: {
-    url: "https://openrouter.ai/api/v1/chat/completions",
-    keyEnv: "OPENROUTER_API_KEY",
-    maxContext: 131072
-  },
-  cohere: {
-    url: "https://api.cohere.com/compatibility/v1/chat/completions",
-    keyEnv: "COHERE_API_KEY",
-    maxContext: 128000
-  },
-  zhipu: {
-    url: "https://api.z.ai/api/paas/v4/chat/completions",
-    keyEnv: "ZHIPU_API_KEY",
-    maxContext: 128000
-  },
-  modelscope: {
-    url: "https://api-inference.modelscope.cn/v1/chat/completions",
-    keyEnv: "MODELSCOPE_API_KEY",
-    maxContext: 131072
+    maxContext: 131072,
+    supportsJsonMode: false
   },
   mistral: {
     url: "https://api.mistral.ai/v1/chat/completions",
     keyEnv: "MISTRAL_API_KEY",
-    maxContext: 128000
+    maxContext: 128000,
+    supportsJsonMode: true
+  },
+  cohere: {
+    url: "https://api.cohere.ai/compatibility/v1/chat/completions",
+    keyEnv: "COHERE_API_KEY",
+    maxContext: 128000,
+    supportsJsonMode: false
+  },
+  openrouter: {
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    keyEnv: "OPENROUTER_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: true
   },
   cloudflare: {
-    url: "https://api.cloudflare.com/client/v4/accounts",
+    url: "https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/v1/chat/completions",
     keyEnv: "CLOUDFLARE_API_KEY",
     accountEnv: "CLOUDFLARE_ACCOUNT_ID",
-    maxContext: 128000
+    maxContext: 128000,
+    supportsJsonMode: false
+  },
+  cerebras: {
+    url: "https://api.cerebras.ai/v1/chat/completions",
+    keyEnv: "CEREBRAS_API_KEY",
+    maxContext: 128000,
+    supportsJsonMode: true
+  },
+  sambanova: {
+    url: "https://api.sambanova.ai/v1/chat/completions",
+    keyEnv: "SAMBANOVA_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: false
+  },
+  together: {
+    url: "https://api.together.xyz/v1/chat/completions",
+    keyEnv: "TOGETHER_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: true
+  },
+  hyperbolic: {
+    url: "https://api.hyperbolic.xyz/v1/chat/completions",
+    keyEnv: "HYPERBOLIC_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: false
+  },
+  fireworks: {
+    url: "https://api.fireworks.ai/inference/v1/chat/completions",
+    keyEnv: "FIREWORKS_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: true
   },
   ollama: {
     url: "https://ollama.com/v1/chat/completions",
     keyEnv: "OLLAMA_API_KEY",
-    maxContext: 1048576
+    urlEnv: "OLLAMA_BASE_URL",
+    maxContext: 1048576,
+    supportsJsonMode: false
   },
-  kilo: {
-    url: "https://api.kilo.ai/api/gateway/chat/completions",
-    keyEnv: "KILO_API_KEY",
-    maxContext: 128000
+  modelscope: {
+    url: "https://api-inference.modelscope.cn/v1/chat/completions",
+    keyEnv: "MODELSCOPE_API_KEY",
+    maxContext: 131072,
+    supportsJsonMode: false
+  },
+  zhipu: {
+    url: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    keyEnv: "ZHIPU_API_KEY",
+    maxContext: 128000,
+    supportsJsonMode: true
   },
   ovhcloud: {
     url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
     anonymous: true,
-    fallbackModel: "Meta-Llama-3_3-70B-Instruct",
-    maxContext: 128000
-  },
-  aionlabs: {
-    url: "https://api.aionlabs.ai/v1/chat/completions",
-    keyEnv: "AIONLABS_API_KEY",
-    maxContext: 128000
-  },
-  chutes: {
-    url: "https://llm.chutes.ai/v1/chat/completions",
-    keyEnv: "CHUTES_API_KEY",
-    maxContext: 131072
-  },
-  cline: {
-    url: "https://api.cline.bot/api/v1/chat/completions",
-    urlEnv: "CLINE_BASE_URL",
-    keyEnv: "CLINE_API_KEY",
-    maxContext: 256000
+    maxContext: 128000,
+    supportsJsonMode: false
   },
   gonkabroker: {
-    url: "https://proxy.gonkabroker.com/v1/chat/completions",
-    keyEnv: "GONKA_API_KEY",
-    fallbackModel: "auto",
-    maxContext: 131072
+    url: "https://api.gonkabroker.com/v1/chat/completions",
+    keyEnv: "GONKABROKER_API_KEY",
+    urlEnv: "GONKABROKER_BASE_URL",
+    maxContext: 131072,
+    supportsJsonMode: false
   },
-  opencode: {
-    url: "https://opencode.ai/zen/v1/chat/completions",
-    keyEnv: "OPENCODE_API_KEY",
-    maxContext: 131072
+  kilo: {
+    url: "https://api.kilo.ai/api/gateway/chat/completions",
+    keyEnv: "KILO_API_KEY",
+    urlEnv: "KILO_BASE_URL",
+    maxContext: 128000,
+    supportsJsonMode: false
   },
   openai: {
     url: "https://api.openai.com/v1/chat/completions",
     keyEnv: "OPENAI_API_KEY",
-    maxContext: 1048576
+    maxContext: 1048576,
+    supportsJsonMode: true
   },
   runcrate: {
     url: "https://api.runcrate.ai/v1/chat/completions",
     keyEnv: "RUNCRATE_API_KEY",
-    maxContext: 128000
+    maxContext: 128000,
+    supportsJsonMode: false
   },
   pollinations: {
     url: "https://text.pollinations.ai/openai",
     keyEnv: "POLLINATIONS_API_KEY",
-    maxContext: 128000
+    anonymous: true,
+    maxContext: 128000,
+    supportsJsonMode: false
   },
   arliai: {
     url: "https://api.arliai.com/v1/chat/completions",
     keyEnv: "ARLIAI_API_KEY",
-    maxContext: 131072
+    maxContext: 131072,
+    supportsJsonMode: false
   },
   deepinfra: {
     url: "https://api.deepinfra.com/v1/openai/chat/completions",
     keyEnv: "DEEPINFRA_API_KEY",
-    maxContext: 131072
+    maxContext: 131072,
+    supportsJsonMode: true
   }
 };
 
+// Urutan deterministik: provider tercepat & paling stabil berada di urutan teratas
 const TIER_MODELS = {
-  // Tier 1: Cepat, ringan, hemat kuota, cocok untuk sapaan, klasifikasi, dan chat singkat
+  // Tier 1: Cepat, ringan, hemat kuota, cocok untuk klasifikasi, sanitizer, dan chat singkat
   "tier-ringan": [
     { provider: "groq", model: "llama-3.3-70b-versatile", maxContext: 131072 },
     { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "cerebras", model: "llama-3.3-70b", maxContext: 128000 },
     { provider: "mistral", model: "mistral-small-latest", maxContext: 128000 },
     { provider: "cohere", model: "command-r", maxContext: 128000 },
     { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
-    { provider: "ovhcloud", model: "auto", maxContext: 128000 },
     { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", maxContext: 128000 },
+    { provider: "ovhcloud", model: "auto", maxContext: 128000 },
     { provider: "pollinations", model: "openai", maxContext: 128000 },
     { provider: "gonkabroker", model: "auto", maxContext: 131072 },
-    { provider: "kilo", model: "auto", maxContext: 128000 },
-    { provider: "opencode", model: "auto", maxContext: 131072 },
-    { provider: "runcrate", model: "auto", maxContext: 128000 },
-    { provider: "arliai", model: "Mistral-Nemo-Instruct-2407", maxContext: 131072 },
-    { provider: "cline", model: "auto", maxContext: 256000 }
+    { provider: "kilo", model: "auto", maxContext: 128000 }
   ],
-  // Tier 2: Akurasi tinggi untuk ekstraksi modul, audit errata, glosarium & Mini Tutor
+
+  // Tier 2: Grounded Extraction, Errata Audit, Matrix Compiler & Mini Tutor AI
   "tier-menengah": [
     { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "groq", model: "llama-3.3-70b-versatile", maxContext: 131072 },
     { provider: "cohere", model: "command-r-plus", maxContext: 128000 },
-    { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct", maxContext: 131072 },
-    { provider: "deepinfra", model: "meta-llama/Llama-3.3-70B-Instruct", maxContext: 131072 },
-    { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
     { provider: "mistral", model: "mistral-large-latest", maxContext: 128000 },
-    { provider: "zhipu", model: "glm-4-plus", maxContext: 128000 },
-    { provider: "modelscope", model: "Qwen/Qwen2.5-72B-Instruct", maxContext: 131072 },
-    { provider: "chutes", model: "Qwen/Qwen2.5-72B-Instruct", maxContext: 131072 },
-    { provider: "aionlabs", model: "aion-1.0", maxContext: 128000 },
-    { provider: "ollama", model: "qwen2.5:72b", maxContext: 1048576 },
-    { provider: "openai", model: "gpt-4o-mini", maxContext: 128000 }
-  ],
-  // Tier Vision: Pemrosesan gambar / OCR / diagram
-  "tier-vision": [
-    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
-    { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", maxContext: 131072 },
-    { provider: "nvidia_nim", model: "meta/llama-3.2-90b-vision-instruct", maxContext: 131072 }
-  ],
-  // Tier 3: Deep Reasoning untuk sintesis sub-bab mendalam, penurunan rumus & soal HOTS C4-C6
-  "tier-kompleks": [
-    { provider: "gemini", model: "gemini-3.8-flash", maxContext: 1048576 },
-    { provider: "nvidia_nim", model: "deepseek-ai/deepseek-r1", maxContext: 131072 },
-    { provider: "deepinfra", model: "deepseek-ai/DeepSeek-V3", maxContext: 131072 },
-    { provider: "chutes", model: "deepseek-ai/DeepSeek-R1", maxContext: 131072 },
+    { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct", maxContext: 131072 },
+    { provider: "openrouter", model: "meta-llama/llama-3.3-70b-instruct:free", maxContext: 131072 },
+    { provider: "sambanova", model: "Meta-Llama-3.3-70B-Instruct", maxContext: 131072 },
+    { provider: "together", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", maxContext: 131072 },
+    { provider: "cloudflare", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", maxContext: 128000 },
     { provider: "ollama", model: "deepseek-v3.1:671b", maxContext: 1048576 },
-    { provider: "openai", model: "gpt-4.1", maxContext: 1048576 },
-    { provider: "openrouter", model: "deepseek/deepseek-r1:free", maxContext: 131072 },
     { provider: "modelscope", model: "deepseek-ai/DeepSeek-R1", maxContext: 131072 },
+    { provider: "openai", model: "gpt-4.1-mini", maxContext: 1048576 },
+    { provider: "zhipu", model: "glm-4-plus", maxContext: 128000 },
+    { provider: "deepinfra", model: "meta-llama/Llama-3.3-70B-Instruct", maxContext: 131072 }
+  ],
+
+  // Tier 3: Deep Reasoning Synthesizer & HOTS Quiz Architect
+  "tier-kompleks": [
+    { provider: "gemini", model: "gemini-2.5-pro", maxContext: 1048576 },
+    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "groq", model: "llama-3.3-70b-versatile", maxContext: 131072 },
+    { provider: "nvidia_nim", model: "meta/llama-3.3-70b-instruct", maxContext: 131072 },
+    { provider: "cohere", model: "command-r-plus", maxContext: 128000 },
+    { provider: "mistral", model: "mistral-large-latest", maxContext: 128000 },
+    { provider: "openrouter", model: "deepseek/deepseek-r1:free", maxContext: 131072 },
+    { provider: "openrouter", model: "qwen/qwen-2.5-72b-instruct:free", maxContext: 131072 },
+    { provider: "ollama", model: "deepseek-v3.1:671b", maxContext: 1048576 },
+    { provider: "modelscope", model: "deepseek-ai/DeepSeek-R1", maxContext: 131072 },
+    { provider: "openai", model: "gpt-4.1", maxContext: 1048576 },
     { provider: "zhipu", model: "glm-z1-air", maxContext: 128000 }
   ],
+
+  // Tier Vision: Pembacaan Foto / Gambar Materi
+  "tier-vision": [
+    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
+    { provider: "gemini", model: "gemini-2.5-pro", maxContext: 1048576 },
+    { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", maxContext: 131072 },
+    { provider: "openai", model: "gpt-4.1-mini", maxContext: 1048576 }
+  ],
+
   "tier-vision-fallback": [
-    { provider: "gemini", model: "gemini-3.8-flash", maxContext: 1048576 },
+    { provider: "gemini", model: "gemini-2.5-flash", maxContext: 1048576 },
     { provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free", maxContext: 131072 }
   ]
 };
 
-// Daftar pola model kecil yang DILARANG KERAS dipakai sebagai fallback Tier 3
+// Daftar pola model kecil yang DILARANG KERAS dipakai sebagai kandidat utama Tier 3
 const FORBIDDEN_TIER3_PATTERNS = [
   /7b/i, /8b/i, /3b/i, /1b/i, /mini/i, /nano/i, /lite/i, /@cf\/meta\/llama-3\.1-8b/i
 ];
@@ -218,6 +255,8 @@ function recordProviderHealth(providerName, model, ok, latencyMs, errorMsg = "")
       lower.includes("403") ||
       lower.includes("bind") ||
       lower.includes("invalid api") ||
+      lower.includes("insufficient") ||
+      lower.includes("quota") ||
       lower.includes("credits");
 
     const cooldownMs = isAuthOrQuotaDead ? 60 * 60 * 1000 : 5 * 60 * 1000;
@@ -238,15 +277,6 @@ function isProviderInCooldown(providerName) {
   const entry = PASSIVE_HEALTH[providerName];
   if (!entry || !entry.cooldownUntil) return false;
   return Date.now() < entry.cooldownUntil;
-}
-
-function shuffle(array) {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
 }
 
 // Estimasi kasar kebutuhan token (input + max_tokens) untuk seleksi context window
@@ -368,7 +398,7 @@ async function checkModelsEndpoint(providerName, apiKey, env, timeoutMs = 12000)
   };
 }
 
-// Resolusi model dinamis untuk provider yang rotasi modelnya berubah-ubah
+// Resolusi model dinamis untuk provider dengan endpoint "auto"
 async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs, fallbackModel = null) {
   if (defaultModel !== "auto") return defaultModel;
   try {
@@ -397,7 +427,7 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
           !id.includes("stt");
       });
       const pool = chatModels.length > 0 ? chatModels : list;
-      const picked = pool[Math.floor(Math.random() * pool.length)];
+      const picked = pool[0];
       if (picked?.id) {
         return picked.id;
       }
@@ -419,6 +449,7 @@ async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPi
       if (typeof msg.content === "string") systemTexts.push(msg.content);
       continue;
     }
+
     const parts = [];
     if (typeof msg.content === "string") {
       parts.push({ text: msg.content });
@@ -434,6 +465,7 @@ async function callGeminiFreeApi(model, apiKey, upstreamPayload, timeoutMs, isPi
         }
       }
     }
+
     if (parts.length > 0) {
       contents.push({
         role: msg.role === "assistant" ? "model" : "user",
@@ -515,7 +547,6 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
 
   const isAnonymous = Boolean(prov?.anonymous);
   const effectiveKey = isAnonymous ? "" : apiKey;
-
   const targetModel = await resolveDynamicModel(
     endpoint,
     model,
@@ -527,45 +558,63 @@ async function executeProviderRequest(providerName, model, apiKey, env, upstream
   const headers = {
     "Content-Type": "application/json"
   };
-
   if (effectiveKey) {
     headers["Authorization"] = `Bearer ${effectiveKey}`;
   }
-
   if (providerName === "openrouter") {
-    headers["HTTP-Referer"] = "https://tokengratis.id";
-    headers["X-Title"] = "Multi-Provider AI Gateway";
+    headers["HTTP-Referer"] = "https://webbel.pages.dev";
+    headers["X-Title"] = "Webbel AI Gateway";
   }
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ ...upstreamPayload, model: targetModel }),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-
-  const rawText = await res.text();
-  let data;
-  try {
-    data = JSON.parse(rawText);
-  } catch {
-    return { ok: false, error: `Respons bukan JSON (HTTP ${res.status})` };
+  // Sesuaikan response_format agar tidak memicu HTTP 400 pada provider yang belum mendukung json_object
+  const sanitizedPayload = { ...upstreamPayload, model: targetModel };
+  if (sanitizedPayload.response_format && prov?.supportsJsonMode === false) {
+    delete sanitizedPayload.response_format;
   }
 
-  if (!res.ok || data.error) {
-    const errMsg = typeof data.error === "string"
-      ? data.error
-      : (data.error?.message || data.message || `HTTP ${res.status}`);
-    return { ok: false, error: errMsg };
+  const sendOnce = async (payloadObj) => {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payloadObj),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const rawText = await res.text();
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return { ok: false, status: res.status, error: `Respons bukan JSON (HTTP ${res.status})` };
+    }
+    if (!res.ok || data.error) {
+      const errMsg = typeof data.error === "string"
+        ? data.error
+        : (data.error?.message || data.message || `HTTP ${res.status}`);
+      return { ok: false, status: res.status, error: errMsg };
+    }
+    return { ok: true, status: res.status, data };
+  };
+
+  let attempt = await sendOnce(sanitizedPayload);
+
+  // Auto-retry tanpa response_format jika provider menolak parameter JSON mode
+  if (!attempt.ok && sanitizedPayload.response_format && /response_format|json_object|json_validate/i.test(attempt.error || "")) {
+    const fallbackPayload = { ...sanitizedPayload };
+    delete fallbackPayload.response_format;
+    attempt = await sendOnce(fallbackPayload);
   }
 
-  const msgObj = data?.choices?.[0]?.message || {};
+  if (!attempt.ok) {
+    return { ok: false, error: attempt.error };
+  }
+
+  const msgObj = attempt.data?.choices?.[0]?.message || {};
   const content = msgObj.content || msgObj.reasoning_content || msgObj.reasoning || "";
   if (!content.trim()) {
     return { ok: false, error: "Output kosong" };
   }
 
-  return { ok: true, resolvedModel: targetModel, data };
+  return { ok: true, resolvedModel: targetModel, data: attempt.data };
 }
 
 // Helper mengambil 1 model perwakilan tercepat untuk tiap provider
@@ -588,12 +637,12 @@ function getRepresentativeModelsPerProvider() {
   return list;
 }
 
-// Router Inti Multi-Provider (dipakai bersama oleh /v1/chat/completions & Webbel Dual-Architecture Engine)
-async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPatterns = []) {
-  let candidateList = shuffle(TIER_MODELS[requestedTier] || TIER_MODELS["tier-ringan"]);
+// Eksekusi 1 tier secara deterministik (tanpa shuffle)
+async function dispatchSingleTier(tierName, body, env, forbiddenPatterns = []) {
+  let candidateList = [...(TIER_MODELS[tierName] || TIER_MODELS["tier-ringan"])];
 
-  if (requestedTier === "tier-vision") {
-    candidateList = [...candidateList, ...shuffle(TIER_MODELS["tier-vision-fallback"])];
+  if (tierName === "tier-vision") {
+    candidateList = [...candidateList, ...(TIER_MODELS["tier-vision-fallback"] || [])];
   }
 
   if (forbiddenPatterns.length > 0) {
@@ -607,7 +656,7 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
     return {
       ok: false,
       status: 500,
-      errorPayload: { error: { message: `Tidak ada API Key aktif untuk ${requestedTier}.` } }
+      lastError: `Tidak ada API Key aktif untuk ${tierName}.`
     };
   }
 
@@ -617,7 +666,7 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
     activeCandidates = healthyCandidates;
   }
 
-  // Context-Aware Routing
+  // Context-Aware Routing (tetap mempertahankan urutan prioritas untuk kandidat yang muat)
   const requiredTokens = estimateRequiredTokens(body.messages, body.max_tokens ?? 8192);
   const contextFitCandidates = activeCandidates.filter((item) => {
     const limit = item.maxContext || PROVIDERS[item.provider]?.maxContext || 128000;
@@ -634,7 +683,7 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
     });
   }
 
-  let lastError = "Semua model pada tier ini gagal merespons.";
+  let lastError = `Semua model pada ${tierName} gagal merespons.`;
 
   for (const candidate of activeCandidates) {
     const prov = PROVIDERS[candidate.provider];
@@ -658,21 +707,21 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
         apiKey,
         env,
         upstreamPayload,
-        40000,
+        35000,
         false
       );
       const latencyMs = Date.now() - start;
 
       if (!result.ok) {
         recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, result.error);
-        console.log(`[GATEWAY FAIL] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${result.error}`);
+        console.log(`[GATEWAY FAIL] tier=${tierName} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${result.error}`);
         lastError = `[${candidate.provider}/${candidate.model}] ${result.error}`;
         continue;
       }
 
       const finalModel = result.resolvedModel || candidate.model;
       recordProviderHealth(candidate.provider, finalModel, true, latencyMs);
-      console.log(`[GATEWAY OK] tier=${requestedTier} provider=${candidate.provider} model=${finalModel} latency=${latencyMs}ms`);
+      console.log(`[GATEWAY OK] tier=${tierName} provider=${candidate.provider} model=${finalModel} latency=${latencyMs}ms`);
 
       return {
         ok: true,
@@ -681,14 +730,14 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
         meta: {
           provider: candidate.provider,
           model: finalModel,
-          tier: requestedTier,
+          tier: tierName,
           contextLimit
         }
       };
     } catch (err) {
       const latencyMs = Date.now() - start;
       recordProviderHealth(candidate.provider, candidate.model, false, latencyMs, err.message);
-      console.log(`[GATEWAY ERR] tier=${requestedTier} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${err.message}`);
+      console.log(`[GATEWAY ERR] tier=${tierName} provider=${candidate.provider} model=${candidate.model} latency=${latencyMs}ms err=${err.message}`);
       lastError = `[${candidate.provider}/${candidate.model}] ${err.message}`;
     }
   }
@@ -696,13 +745,50 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
   return {
     ok: false,
     status: 502,
-    errorPayload: { error: { message: lastError } }
+    lastError
+  };
+}
+
+// Router Inti Multi-Provider dengan Auto-Downgrade Tier di sisi Worker
+async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPatterns = []) {
+  const downgradeChain = {
+    "tier-kompleks": ["tier-kompleks", "tier-menengah", "tier-ringan"],
+    "tier-menengah": ["tier-menengah", "tier-ringan"],
+    "tier-ringan": ["tier-ringan"],
+    "tier-vision": ["tier-vision"]
+  };
+
+  const tiersToTry = downgradeChain[requestedTier] || [requestedTier, "tier-ringan"];
+  let lastFailure = { status: 502, lastError: "Semua jalur model AI gagal merespons." };
+
+  for (let i = 0; i < tiersToTry.length; i++) {
+    const currentTier = tiersToTry[i];
+    // Terapkan forbiddenPatterns hanya pada tier utama (bukan saat auto-downgrade darurat)
+    const activeForbidden = i === 0 ? forbiddenPatterns : [];
+    const attempt = await dispatchSingleTier(currentTier, body, env, activeForbidden);
+
+    if (attempt.ok) {
+      if (i > 0) {
+        console.log(`[GATEWAY DOWNGRADE OK] requested=${requestedTier} -> servedBy=${currentTier} (${attempt.meta.provider}/${attempt.meta.model})`);
+      }
+      return attempt;
+    }
+
+    lastFailure = attempt;
+    if (i < tiersToTry.length - 1) {
+      console.warn(`[GATEWAY DOWNGRADE] ${currentTier} gagal (${attempt.lastError}), turun otomatis ke ${tiersToTry[i + 1]}...`);
+    }
+  }
+
+  return {
+    ok: false,
+    status: lastFailure.status || 502,
+    errorPayload: { error: { message: lastFailure.lastError } }
   };
 }
 
 /* ============================================================================
-   1. ADAPTER MULTI-TIER UNTUK WEBBEL DUAL-ARCHITECTURE ENGINE v4.0
-   (Menghubungkan Tier 1/2/3 langsung ke TIER_MODELS & 22 Provider di atas)
+   1. ADAPTER MULTI-TIER UNTUK WEBBEL DUAL-ARCHITECTURE ENGINE v4.1
 ============================================================================ */
 async function callTierLLM(tier, messages, env, options = {}) {
   const {
@@ -717,6 +803,7 @@ async function callTierLLM(tier, messages, env, options = {}) {
     2: "tier-menengah",
     3: "tier-kompleks"
   };
+
   const targetTier = tierMap[tier] || "tier-ringan";
   const forbiddenPatterns = tier === 3 ? FORBIDDEN_TIER3_PATTERNS : [];
 
@@ -742,16 +829,19 @@ async function callTierLLM(tier, messages, env, options = {}) {
     }
   }
 
-  // Fallback terakhir khusus Tier 1 ke Cloudflare Workers AI Binding (env.AI) jika tersedia
-  // DILARANG KERAS untuk Tier 3!
-  if (tier === 1 && allowCloudflareEdgeFallback && env.AI) {
-    const cfRes = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-      messages,
-      max_tokens,
-      temperature
-    });
-    if (cfRes?.response) {
-      return { content: cfRes.response, modelUsed: "@cf/meta/llama-3.1-8b-instruct" };
+  // Fallback terakhir ke Cloudflare Workers AI Binding (env.AI) jika tersedia
+  if ((tier === 1 || allowCloudflareEdgeFallback) && env.AI) {
+    try {
+      const cfRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages,
+        max_tokens,
+        temperature
+      });
+      if (cfRes?.response) {
+        return { content: cfRes.response, modelUsed: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" };
+      }
+    } catch {
+      // Lanjut lempar error utama jika binding AI tidak tersedia
     }
   }
 
@@ -759,14 +849,14 @@ async function callTierLLM(tier, messages, env, options = {}) {
 }
 
 /* ============================================================================
-   HELPER v4.0: AUTO-DIAGRAM REFERENSI (WIKIMEDIA COMMONS - TANPA API KEY)
+   HELPER v4.1: AUTO-DIAGRAM REFERENSI (WIKIMEDIA COMMONS - TANPA API KEY)
 ============================================================================ */
 async function fetchReferenceDiagrams(topicTitle, subject) {
   try {
     const query = `${topicTitle} ${subject} diagram OR structure`.trim();
     const apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800&format=json&origin=*`;
     const res = await fetch(apiUrl, {
-      headers: { "User-Agent": "WebbelEdTech/4.0 (Educational Study Workspace)" },
+      headers: { "User-Agent": "WebbelEdTech/4.1 (Educational Study Workspace)" },
       signal: AbortSignal.timeout(6000)
     });
     if (!res.ok) return [];
@@ -799,7 +889,7 @@ async function fetchReferenceDiagrams(topicTitle, subject) {
 }
 
 /* ============================================================================
-   2. ORKESTRASI UTAMA PIPELINE 3-TIER WEBBEL v4.0
+   2. ORKESTRASI UTAMA PIPELINE 3-TIER WEBBEL v4.1 (ANTI-TIMEOUT & FAIL-SAFE)
 ============================================================================ */
 async function orchestrateWebbelPipeline(body, env) {
   const rawMaterial = (body.material || body.text || body.prompt || "").trim();
@@ -828,22 +918,65 @@ async function orchestrateWebbelPipeline(body, env) {
     fetchReferenceDiagrams(title, subject)
   ]);
 
-  // FASE 3 (TIER 3): Deep Reasoning (Standar Kurikulum SMA Indonesia + First-Principles)
-  const unitBatches = chunkArray(learning_blueprint, 3);
-  const [unitResults, enrichmentResult] = await Promise.all([
-    Promise.all(
+  // FASE 3 (TIER 3): Batch diperkecil menjadi 2 unit/request + Promise.allSettled agar anti-timeout
+  const unitBatches = chunkArray(learning_blueprint, 2);
+  const [settledUnitResults, settledEnrichment] = await Promise.all([
+    Promise.allSettled(
       unitBatches.map((batch, batchIdx) =>
         runTier3UnitSynthesizer(batch, batchIdx, blueprint, groundedDigest, env)
       )
     ),
-    runTier3EnrichmentAndHotsQuiz(blueprint, groundedDigest, quizCount, env)
+    Promise.allSettled([
+      runTier3EnrichmentAndHotsQuiz(blueprint, groundedDigest, quizCount, env)
+    ]).then((r) => r[0])
   ]);
 
-  const mergedLearningUnits = unitResults.flat();
+  const mergedLearningUnits = [];
+  settledUnitResults.forEach((res, batchIdx) => {
+    const batchBlueprint = unitBatches[batchIdx] || [];
+    if (res.status === "fulfilled" && Array.isArray(res.value) && res.value.length > 0) {
+      mergedLearningUnits.push(...res.value);
+    } else {
+      if (res.status === "rejected") {
+        console.warn(`[PIPELINE WARN] Batch unit ${batchIdx + 1} gagal (${res.reason?.message}), menyusun unit cadangan dari blueprint.`);
+      }
+      for (const bpUnit of batchBlueprint) {
+        mergedLearningUnits.push({
+          unit_id: bpUnit.unit_id,
+          chapter_index: bpUnit.chapter_index,
+          title: bpUnit.title,
+          webbel_narrative_hook: bpUnit.webbel_narrative_hook || {
+            analogy_title: "Fondasi Konsep",
+            story_text: "Mari kita pelajari kerangka utama bagian ini secara bertahap."
+          },
+          concept_explanation: `**Cakupan Utama:** ${bpUnit.focus_scope || bpUnit.title}\n\nPelajari definisi inti pada panel glosarium serta hubungan antarvariabel utama sebelum melanjutkan ke sub-bab berikutnya.`,
+          micronote_callout: "Pastikan setiap satuan dan definisi dasar sudah dipahami sebelum mengerjakan soal latihan HOTS.",
+          zero_skip_worked_examples: [],
+          cognitive_traps: [],
+          deep_mechanisms: [],
+          verbatim_source_anchors: [],
+          comparison_matrix: null
+        });
+      }
+    }
+  });
+
+  const enrichmentResult = settledEnrichment.status === "fulfilled" && settledEnrichment.value
+    ? settledEnrichment.value
+    : {
+        executive_summary: `Ringkasan terstruktur untuk topik **${title}** (${subject}) disusun dari konsep paling dasar hingga aplikasi tingkat lanjut sesuai standar Kurikulum Merdeka SMA & UTBK-SNBT.`,
+        prerequisites: ["Pemahaman definisi dan satuan dasar pada sub-bab awal"],
+        recommended_learning_path: learning_blueprint.map((u, i) => `${i + 1}. ${u.title}`),
+        formulas: [],
+        w_tips: [],
+        visual_steps: [],
+        videos: [],
+        quizzes: []
+      };
 
   const rawMasterPayload = {
     architecture_meta: {
-      engine_version: "4.0",
+      engine_version: "4.1",
       domain_mode,
       source_mode,
       subject,
@@ -916,7 +1049,7 @@ Tugasmu:
    - "NARRATIVE_DESCRIPTIVE": Biologi konseptual, Sejarah, PPKn/Hukum, Geografi, Sosiologi, Ekonomi Teori, Bahasa/Sastra.
    - "HYBRID": Materi yang memadukan konsep/mekanisme naratif dengan penurunan rumus/hitungan (misal Genetika Mendel, Termodinamika, Laju Reaksi, Makroekonomi).
 2. ATURAN WAJIB URUTAN "ZERO-TO-HERO" (BERLAKU UNTUK SEMUA MAPEL):
-   - Pecah materi menjadi 6 hingga 9 Atomic Learning Units ("learning_blueprint").
+   - Pecah materi menjadi 6 hingga 8 Atomic Learning Units ("learning_blueprint").
    - "UNIT-1" WAJIB membedah FONDASI PALING DASAR / UNIT PENYUSUN TERKECIL / DEFINISI AKAR sebelum masuk ke proses lanjutan!
      * Contoh Biologi (Asam Nukleat): UNIT-1 wajib membedah struktur penyusun nukleotida (gula pentosa, fosfat, basa nitrogen) & pembentukan polinukleotida; UNIT-2 wajib memetakan perbedaan DNA vs RNA serta 5 basa nitrogen (Adenin, Guanin, Timin, Sitosin, Urasil) dan pengelompokan Purin vs Pirimidin; BARU setelahnya masuk ke Replikasi, Transkripsi, dan Translasi.
      * Contoh Kimia (Hidrolisis & Penyangga): UNIT-1 konsep dasar & identifikasi sifat garam/komponen penyangga; UNIT-2 penurunan & penggunaan rumus $[H^+]$ / $[OH^-]$ standar buku paket SMA Indonesia; UNIT-3 perhitungan pH campuran & aplikasi.
@@ -944,7 +1077,7 @@ Kembalikan HANYA JSON valid dengan struktur:
 }`;
 
   const userPrompt = `Petunjuk Awal: domain_mode=${heuristic.domain_mode}, source_mode=${heuristic.source_mode}.
-Bangun Syllabus Blueprint 6–9 Atomic Learning Units dari nol hingga mahir untuk materi:\n\n${previewText}`;
+Bangun Syllabus Blueprint 6–8 Atomic Learning Units dari nol hingga mahir untuk materi:\n\n${previewText}`;
 
   const { content } = await callTierLLM(
     1,
@@ -967,7 +1100,7 @@ Bangun Syllabus Blueprint 6–9 Atomic Learning Units dari nol hingga mahir untu
     curriculum_alignment: Array.isArray(parsed.curriculum_alignment) ? parsed.curriculum_alignment : [],
     learning_blueprint:
       Array.isArray(parsed.learning_blueprint) && parsed.learning_blueprint.length > 0
-        ? parsed.learning_blueprint.slice(0, 9)
+        ? parsed.learning_blueprint.slice(0, 8)
         : generateFallbackBlueprint(text)
   };
 }
@@ -975,11 +1108,9 @@ Bangun Syllabus Blueprint 6–9 Atomic Learning Units dari nol hingga mahir untu
 function semanticChunkDocument(text, domainMode) {
   const chunkSize = domainMode === "EXACT_SCIENCE" ? 16000 : 28000;
   if (text.length <= chunkSize) return [text];
-
   const paragraphs = text.split(/\n{2,}/);
   const chunks = [];
   let current = "";
-
   for (const p of paragraphs) {
     if (current.length + p.length + 2 > chunkSize && current.length > 0) {
       chunks.push(current.trim());
@@ -989,7 +1120,7 @@ function semanticChunkDocument(text, domainMode) {
     }
   }
   if (current.trim()) chunks.push(current.trim());
-  return chunks.slice(0, 6);
+  return chunks.slice(0, 5);
 }
 
 /* ============================================================================
@@ -1023,7 +1154,7 @@ Kembalikan HANYA JSON valid:
   ]
 }`;
 
-  const chunkResults = await Promise.all(
+  const settledChunks = await Promise.allSettled(
     chunks.map((chunk, idx) =>
       callTierLLM(
         2,
@@ -1046,7 +1177,9 @@ Kembalikan HANYA JSON valid:
   const anchors = [];
   const errata = [];
 
-  for (const res of chunkResults) {
+  for (const item of settledChunks) {
+    if (item.status !== "fulfilled" || !item.value) continue;
+    const res = item.value;
     for (const d of res.definitions || []) {
       if (d?.term && !defMap.has(d.term.toLowerCase())) {
         defMap.set(d.term.toLowerCase(), d);
@@ -1070,6 +1203,7 @@ Kembalikan HANYA JSON valid:
 async function runTier2OpenEndedMatrixAndGlossary(blueprint, env) {
   const systemPrompt = `Kamu adalah Tier-2 Curriculum Glossary & Comparison Matrix Compiler (Kurikulum SMA Indonesia & UTBK-SNBT).
 Susun glosarium istilah kunci dari konsep paling dasar, tabel perbandingan konseptual (JSON bersih tanpa ASCII table), dan jangkar fakta/regulasi/tetapan baku untuk topik berikut.
+
 Kembalikan HANYA JSON valid:
 {
   "definitions": [{ "term": "Istilah Kunci", "definition": "Definisi lugas & akurat" }],
@@ -1109,17 +1243,10 @@ async function runTier3UnitSynthesizer(unitBatch, batchIdx, blueprint, groundedD
 
   const exactInstructions = includeExact
     ? `
-ATURAN WAJIB ARSITEKTUR EKSAKTA STANDAR KURIKULUM SMA INDONESIA:
-1. NOTASI & RUMUS BAKU BUKU PAKET SMA / UTBK-SNBT INDONESIA:
-   - WAJIB gunakan rumus dan simbol yang diajarkan di SMA Indonesia (Kemendikbud/UTBK), BUKAN rumus tingkat kuliah Barat!
-   - Contoh Kimia Hidrolisis & Penyangga:
-     * Hidrolisis Asam Kuat + Basa Lemah ($pH < 7$): $[H^+] = \\sqrt{\\frac{K_w}{K_b} \\times [\\text{Garam}]}$ (atau $\\times M \\times \\text{valensi}$), lalu $pH = -\\log[H^+]$.
-     * Hidrolisis Asam Lemah + Basa Kuat ($pH > 7$): $[OH^-] = \\sqrt{\\frac{K_w}{K_a} \\times [\\text{Garam}]}$, lalu $pOH = -\\log[OH^-]$ dan $pH = 14 - pOH$.
-     * Hidrolisis Asam Lemah + Basa Lemah: $[H^+] = \\sqrt{\\frac{K_w \\times K_a}{K_b}}$.
-     * Penyangga Asam: $[H^+] = K_a \\times \\frac{n_{\\text{asam lemah}}}{n_{\\text{basa konjugasi}}}$.
-     * Penyangga Basa: $[OH^-] = K_b \\times \\frac{n_{\\text{basa lemah}}}{n_{\\text{asam konjugasi}}}$.
-     * DILARANG memunculkan rumus tingkat kuliah seperti kapasitas penyangga $\\beta = 2.303 C ...$ atau langsung melompat ke $pH = 7 + \\frac{1}{2}(pK_a + \\log C)$ sebagai rumus utama!
-   - Contoh Fisika/Matematika: Gunakan simbol baku sekolah Indonesia ($v_0, v_t, s, t, E_k, E_p, U_n, S_n, \\bar{x}$), bukan notasi kuliah ($v_i, v_f, \\Delta x, K, U$).
+ATURAN WAJIB ARSITEKTUR EKSAKTA (KURIKULUM SMA INDONESIA & UTBK-SNBT):
+1. KURIKULUM LOCK INDONESIA:
+   - Gunakan NOTASI & ALUR RUMUS BUKU PAKET SMA INDONESIA (contoh Kimia: hitung $[H^+]$ atau $[OH^-]$ terlebih dahulu dengan akar/perbandingan mol sebelum $pH = -\\log[H^+]$; Fisika: gunakan $v_0, v_t, s, a, t$ dan $g = 10\\text{ m/s}^2$ bila sesuai konteks SMA).
+   - DILARANG menggunakan rumus tingkat universitas/Barat yang tidak diajarkan di SMA Indonesia (seperti kapasitas penyangga $\\beta$ atau notasi $v_i, v_f, \\Delta x$).
 2. JELASKAN ASAL-USUL RUMUS ("micronote_callout" & "concept_explanation"):
    - Wajib jelaskan *dari mana rumus itu berasal* secara singkat dan intuitif (misal: berasal dari tetapan kesetimbangan ion air $K_w$ dibagi $K_a$ atau $K_b$) agar siswa paham asal-usulnya. Jika terkait koreksi modul pada errata_audit_log, sisipkan badge **[KOREKSI]**.
 3. Zero-Skip Step-by-Step Solver ("zero_skip_worked_examples"):
@@ -1243,7 +1370,7 @@ Kembalikan HANYA JSON valid dengan struktur:
       { role: "user", content: JSON.stringify(userPayload) }
     ],
     env,
-    { temperature: 0.25, max_tokens: 7500 }
+    { temperature: 0.25, max_tokens: 5000 }
   );
 
   const parsed = safeParseJSON(content);
@@ -1339,7 +1466,7 @@ Kembalikan HANYA JSON valid:
       }
     ],
     env,
-    { temperature: 0.25, max_tokens: 8000 }
+    { temperature: 0.25, max_tokens: 6000 }
   );
 
   return safeParseJSON(content);
@@ -1354,7 +1481,6 @@ function sanitizeMasterPayload(payload, sourceText) {
     return str
       .replace(/\bPasal\s+281\b/g, "Pasal 28I")
       .replace(/\bPasal\s+28\s*l\b/g, "Pasal 28I")
-      // Normalisasi penulisan ion kimia umum yang belum terbungkus KaTeX
       .replace(/(?<![$\\])\b(SO4|CO3|PO4|NO3|NH4|OH|Fe|Cu|Al|Ca|Mg|Na|Cl)\^([23]?[+-])\b/g, (_, ion, charge) => {
         const formattedIon = ion.replace(/(\d+)/g, "_$1");
         return `$\\text{${formattedIon}}^{${charge}}$`;
@@ -1415,7 +1541,7 @@ async function handleTutorQuestion(body, env) {
   if (!question) throw new Error("Pertanyaan untuk Webbel Tutor tidak boleh kosong.");
 
   const { content } = await callTierLLM(
-    2, // Tier 2 agar akurat secara ilmiah & matematis (anti-halusinasi)
+    2,
     [
       {
         role: "system",
@@ -1441,7 +1567,6 @@ async function handleTutorQuestion(body, env) {
 function safeParseJSON(raw) {
   if (!raw) return {};
   if (typeof raw === "object") return raw;
-
   let cleaned = String(raw)
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
@@ -1491,11 +1616,12 @@ function generateFallbackBlueprint(text) {
 }
 
 /* ============================================================================
-   8. MAIN WORKER FETCH HANDLER (GABUNGAN GATEWAY + WEBBEL ENGINE v4.0 + ASSETS)
+   8. MAIN WORKER FETCH HANDLER (GABUNGAN GATEWAY + WEBBEL ENGINE v4.1 + ASSETS)
 ============================================================================ */
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
     const corsHeaders = {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
@@ -1527,7 +1653,7 @@ export default {
       return new Response(
         JSON.stringify({
           status: "ok",
-          engine: "Webbel Dual-Architecture Content Engine v4.0",
+          engine: "Webbel Dual-Architecture Content Engine v4.1",
           tiers: ["Tier-1 Edge Orchestrator", "Tier-2 Grounded & Errata Auditor", "Tier-3 Deep Reasoning"]
         }),
         { status: 200, headers: corsHeaders }
@@ -1630,6 +1756,7 @@ export default {
               item.provider === "cloudflare" && (env.CLOUDFLARE_API_KEY || "").trim().length > 5
                 ? "SKIP (CLOUDFLARE_ACCOUNT_ID belum diisi)"
                 : `SKIP (${prov?.keyEnv || "Secret"} belum diisi)`;
+
             return {
               status: skipReason,
               metode: "-",
@@ -1659,6 +1786,7 @@ export default {
                     alasan: modelsCheck.error
                   };
                 }
+
                 return {
                   status: "NYALA",
                   metode: prov.anonymous ? "GET /models Anonim (0 token)" : "GET /models (0 token)",
@@ -1681,24 +1809,16 @@ export default {
                 max_tokens: 5,
                 temperature: 0
               },
-              25000,
+              15000,
               true
             );
             const latencyMs = Date.now() - start;
 
-            recordProviderHealth(
-              item.provider,
-              result.resolvedModel || item.model,
-              result.ok,
-              latencyMs,
-              result.error || ""
-            );
-
             if (!result.ok) {
+              recordProviderHealth(item.provider, item.model, false, latencyMs, result.error);
               return {
                 status: "GAGAL",
                 metode: "Micro-Ping (max_tokens: 5)",
-                estimasi_token: "~2-6 token",
                 latency_ms: latencyMs,
                 provider: item.provider,
                 model: item.model,
@@ -1706,6 +1826,7 @@ export default {
               };
             }
 
+            recordProviderHealth(item.provider, result.resolvedModel || item.model, true, latencyMs);
             return {
               status: "NYALA",
               metode: "Micro-Ping (max_tokens: 5)",
@@ -1794,7 +1915,7 @@ export default {
       });
     }
 
-    // 2A. Endpoint Utama Webbel Dual-Architecture Content Engine v4.0 (/api/generate)
+    // 2A. Endpoint Utama Webbel Dual-Architecture Content Engine v4.1 (/api/generate)
     if (request.method === "POST" && (url.pathname === "/api/generate" || url.pathname === "/generate" || url.pathname === "/")) {
       try {
         const body = await request.json();
@@ -1828,7 +1949,7 @@ export default {
       }
     }
 
-    // 3. Sajikan tampilan website (index.html, JS modules, Bestime.ttf, Bestime.otf)
+    // 3. Sajikan tampilan website (index.html, CSS, dan 19 modul JS)
     return env.ASSETS.fetch(request);
   }
 };
