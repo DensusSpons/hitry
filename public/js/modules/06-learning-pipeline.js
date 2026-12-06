@@ -1,830 +1,522 @@
 // =========================================================
-// ORKESTRASI PROSES BELAJAR (ENGINE V4 + AUTO-CHUNKING & FALLBACK AMAN)
+// PIPELINE UTAMA: PROSES MATERI, VISUAL INTERAKTIF & SOAL TERARAH
 // =========================================================
 
-let isSedangMemprosesBelajar = false;
+/**
+ * Membersihkan kebocoran tag internal (seperti "===BIDANG=== Kimia")
+ * dari judul maupun nama mata pelajaran sebelum dirender ke UI atau minigame.
+ */
+function sanitasiMetadataMateri(data) {
+  if (!data || typeof data !== "object") return data;
 
-const WEBBEL_V4_TIMEOUT_MS = 115000;
-const WEBBEL_MAX_KARAKTER_PER_BAGIAN = 10500;
-const WEBBEL_MIN_KARAKTER_BISECT = 3200;
+  let judulAsli = String(data.judul || data.title || "Materi Pembelajaran").trim();
+  let bidangAsli = String(data.bidang || data.subject || "").trim();
 
-function perbaruiStatusLangkahAman(nomor, status, teksKustom = null) {
-  if (typeof setStepStatus === "function") {
-    setStepStatus(nomor, status, teksKustom);
-    return;
-  }
-  const el = document.getElementById(`step-${nomor}`);
-  if (!el) return;
-  el.className = "step-item " + status;
-  const teksAsli = teksKustom || el.innerText.replace(/^[⏳✅⚪]\s*/, "");
-  const ikon = status === "done" ? "✅" : status === "active" ? "⏳" : "⚪";
-  el.innerText = `${ikon} ${teksAsli}`;
-}
-
-function buatFallbackVisualLokalMandiri(dataMateri) {
-  const materi = dataMateri && typeof dataMateri === "object" ? dataMateri : {};
-  const tahapan = [];
-
-  (Array.isArray(materi.bab_materi) ? materi.bab_materi : []).slice(0, 6).forEach((bab, idx) => {
-    const teksMentah = String(bab?.penjelasan || "");
-    const teksBersih = (typeof bersihkanNoiseDanTag === "function"
-      ? bersihkanNoiseDanTag(teksMentah)
-      : teksMentah
-    ).replace(/[#>*`]/g, "");
-
-    const kalimat = teksBersih
-      .split(/\n+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const deskripsi =
-      kalimat.slice(0, 2).join(" ").slice(0, 260) ||
-      `Penjelasan konsep ${bab?.subjudul || `Bagian ${idx + 1}`}.`;
-
-    tahapan.push({
-      label_pendek: String(bab?.subjudul || `Tahap ${idx + 1}`).trim().slice(0, 20),
-      judul: String(bab?.subjudul || `Konsep Bagian ${idx + 1}`).trim(),
-      penjelasan: deskripsi,
-      contoh: kalimat[2]
-        ? kalimat[2].slice(0, 180)
-        : `Penerapan langsung pada ${bab?.subjudul || "materi ini"}.`
-    });
-  });
-
-  if (tahapan.length === 0) {
-    tahapan.push({
-      label_pendek: "Konsep Inti",
-      judul: String(materi.judul || "Konsep Utama").trim(),
-      penjelasan: String(materi.ringkasan_eksekutif || "Konsep inti pembelajaran.").trim(),
-      contoh: "Pelajari setiap sub-bab untuk memahami penerapannya."
-    });
+  // Deteksi pola kebocoran "Judul Materi ===BIDANG=== NamaMapel"
+  const matchBidang = judulAsli.match(/={2,}\s*BIDANG\s*={2,}\s*(.+)$/i);
+  if (matchBidang) {
+    if (!bidangAsli || /^umum$/i.test(bidangAsli)) {
+      bidangAsli = matchBidang[1].trim();
+    }
+    judulAsli = judulAsli.replace(/={2,}\s*BIDANG\s*={2,}[\s\S]*$/i, "").trim();
   }
 
-  return {
-    judul_visual: `Peta Konsep: ${materi.judul || "Materi"}`,
-    subjudul_visual: "Ketuk setiap simpul konsep pada kanvas untuk melihat hubungan dan contohnya.",
-    tahapan
-  };
+  // Bersihkan sisa marker ===...=== lainnya jika masih menempel
+  judulAsli = judulAsli
+    .replace(/={2,}[A-Z_]+={2,}/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  bidangAsli = bidangAsli
+    .replace(/={2,}[A-Z_]+={2,}/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  data.judul = judulAsli || "Materi Pembelajaran";
+  data.title = data.judul;
+  data.bidang = bidangAsli || "Umum";
+  data.subject = data.bidang;
+
+  if (Array.isArray(data.bab_materi)) {
+    data.bab_materi = data.bab_materi.map((bab, idx) => ({
+      ...bab,
+      subjudul: String(bab?.subjudul || `Sub-Bab ${idx + 1}`)
+        .replace(/={2,}\s*BIDANG\s*={2,}[\s\S]*$/i, "")
+        .replace(/={2,}[A-Z_]+={2,}/g, " ")
+        .trim()
+    }));
+  }
+
+  return data;
 }
 
-async function bangunVisualInteraktifAman(dataMateri, konteksBersih) {
-  const fnVisualGlobal =
-    typeof buatDataVisualInteraktif === "function"
-      ? buatDataVisualInteraktif
-      : typeof window !== "undefined" && typeof window.buatDataVisualInteraktif === "function"
-      ? window.buatDataVisualInteraktif
-      : null;
+/**
+ * Jaring pengaman agar tab Video Terkait, Rumus Utama, dan Ringkasan
+ * tidak pernah tampil kosong meskipun AI mengalami fallback/timeout parsial.
+ */
+function lengkapiKontenMinimalMateri(dataMateri) {
+  if (!dataMateri || typeof dataMateri !== "object") return dataMateri;
+  sanitasiMetadataMateri(dataMateri);
 
-  if (fnVisualGlobal) {
-    try {
-      const hasilVisual = await fnVisualGlobal(dataMateri, konteksBersih);
-      if (hasilVisual && Array.isArray(hasilVisual.tahapan) && hasilVisual.tahapan.length > 0) {
-        return hasilVisual;
+  const judul = dataMateri.judul || "Materi Pelajaran";
+  const bidang = dataMateri.bidang && dataMateri.bidang !== "Umum" ? dataMateri.bidang : "";
+
+  if (!dataMateri.ringkasan_eksekutif || String(dataMateri.ringkasan_eksekutif).trim().length < 20) {
+    dataMateri.ringkasan_eksekutif = `Pembahasan komprehensif mengenai **${judul}**${bidang ? ` (${bidang})` : ""} yang disusun secara runtut mulai dari konsep dasar, rumus utama, contoh penerapan, hingga latihan soal terarah.`;
+  }
+
+  if ((!Array.isArray(dataMateri.rumus_utama) || dataMateri.rumus_utama.length === 0) && typeof ekstrakRumusCadanganDariBab === "function") {
+    dataMateri.rumus_utama = ekstrakRumusCadanganDariBab(dataMateri.bab_materi || []);
+  }
+
+  // Pastikan tab Video Terkait selalu memiliki minimal 3 rekomendasi pencarian terarah
+  if (!Array.isArray(dataMateri.referensi_youtube) || dataMateri.referensi_youtube.length === 0) {
+    const daftarVideo = [
+      {
+        judul_topik: `Konsep Dasar & Penjelasan Lengkap ${judul}`,
+        fokus_belajar: `Memahami fondasi konsep, definisi kunci, dan prinsip utama ${judul}`,
+        kata_kunci_youtube: `${judul} ${bidang} materi lengkap sma`.trim()
       }
-    } catch (err) {
-      console.warn("Generator visual AI beralih ke fallback lokal:", err?.message || err);
-    }
-  }
+    ];
 
-  if (typeof bangunFallbackVisualDariMateri === "function") {
-    return bangunFallbackVisualDariMateri(dataMateri);
-  }
-
-  return buatFallbackVisualLokalMandiri(dataMateri);
-}
-
-function pecahMateriJadiBagianCerdas(teksUtuh, maksKarakter = WEBBEL_MAX_KARAKTER_PER_BAGIAN) {
-  const bersih = String(teksUtuh || "").replace(/\r\n/g, "\n").trim();
-  if (!bersih) return [];
-  if (bersih.length <= maksKarakter) return [bersih];
-
-  if (typeof pecahTeksJadiChunk === "function") {
-    const hasilHelper = pecahTeksJadiChunk(bersih, maksKarakter);
-    if (Array.isArray(hasilHelper) && hasilHelper.length > 0) {
-      return hasilHelper;
-    }
-  }
-
-  const paragrafList = bersih.split(/\n{2,}/);
-  const bagian = [];
-  let buffer = "";
-
-  for (const para of paragrafList) {
-    const p = para.trim();
-    if (!p) continue;
-
-    if ((buffer + "\n\n" + p).trim().length <= maksKarakter) {
-      buffer = buffer ? `${buffer}\n\n${p}` : p;
-      continue;
-    }
-
-    if (buffer) {
-      bagian.push(buffer);
-      buffer = "";
-    }
-
-    if (p.length <= maksKarakter) {
-      buffer = p;
-    } else {
-      for (let i = 0; i < p.length; i += maksKarakter) {
-        bagian.push(p.slice(i, i + maksKarakter));
+    const subbabList = Array.isArray(dataMateri.bab_materi) ? dataMateri.bab_materi : [];
+    subbabList.slice(0, 2).forEach((bab) => {
+      if (bab && bab.subjudul) {
+        daftarVideo.push({
+          judul_topik: `Pendalaman: ${bab.subjudul}`,
+          fokus_belajar: `Pembahasan detail dan penerapan ${bab.subjudul}`,
+          kata_kunci_youtube: `${bab.subjudul} ${bidang}`.trim()
+        });
       }
-    }
+    });
+
+    daftarVideo.push({
+      judul_topik: `Contoh Soal & Pembahasan ${judul} (UTBK / Ujian SMA)`,
+      fokus_belajar: `Strategi cepat mengerjakan variasi soal ${judul} beserta trik anti-jebakan`,
+      kata_kunci_youtube: `contoh soal dan pembahasan ${judul} ${bidang}`.trim()
+    });
+
+    dataMateri.referensi_youtube = daftarVideo;
   }
 
-  if (buffer) {
-    bagian.push(buffer);
-  }
-
-  return bagian.length > 0 ? bagian : [bersih];
+  return dataMateri;
 }
 
-function belahDuaTeksAman(teks) {
-  const str = String(teks || "").trim();
-  const tengah = Math.floor(str.length / 2);
-  let titikPotong = str.lastIndexOf("\n\n", tengah + 600);
-  if (titikPotong < Math.floor(str.length * 0.25)) {
-    titikPotong = str.lastIndexOf("\n", tengah + 400);
-  }
-  if (titikPotong < Math.floor(str.length * 0.25)) {
-    titikPotong = str.lastIndexOf(". ", tengah + 300);
-  }
-  if (titikPotong < Math.floor(str.length * 0.2)) {
-    titikPotong = tengah;
-  }
-  return [str.slice(0, titikPotong).trim(), str.slice(titikPotong).trim()].filter(Boolean);
-}
+/**
+ * Menghubungkan frontend ke Webbel Dual-Architecture Content Engine v4.0
+ * pada endpoint POST /api/generate dengan batas waktu terkontrol agar tidak menggantung.
+ */
+async function panggilWebbelEngineV4(payload, timeoutMs = 75000) {
+  const baseUrl =
+    typeof getGatewayBaseUrl === "function"
+      ? getGatewayBaseUrl()
+      : String(LITELLM_BASE || "").replace(/\/+$/, "");
 
-async function panggilWebbelEngineV4(payload, timeoutMs = WEBBEL_V4_TIMEOUT_MS) {
-  const endpointUrl =
-    typeof getGenerateApiUrl === "function"
-      ? getGenerateApiUrl()
-      : `${String(typeof LITELLM_BASE !== "undefined" ? LITELLM_BASE : "").replace(/\/+$/, "")}/api/generate`;
-
-  const apiKey = typeof LITELLM_KEY !== "undefined" ? LITELLM_KEY : "webbel-rahasia-2026";
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => {
-    controller.abort(new Error(`Batas waktu tunggu /api/generate habis (${Math.round(timeoutMs / 1000)} detik)`));
-  }, timeoutMs);
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
 
   let res;
   try {
-    res = await fetch(endpointUrl, {
+    res = await fetch(`${baseUrl}/api/generate`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`
+        "Authorization": `Bearer ${LITELLM_KEY}`
       },
       body: JSON.stringify(payload),
       signal: controller.signal
     });
-  } catch (fetchErr) {
-    clearTimeout(timeoutId);
-    const alasanAbort = controller.signal?.reason?.message || fetchErr?.message || "Koneksi terputus";
-    const isTimeout =
-      fetchErr?.name === "AbortError" ||
-      controller.signal?.aborted ||
-      /batas waktu|timeout|aborted/i.test(alasanAbort);
-
-    const err = new Error(
-      isTimeout
-        ? `Waktu tunggu /api/generate habis (${Math.round(timeoutMs / 1000)} detik).`
-        : `Gagal menghubungi /api/generate: ${alasanAbort}`
-    );
-    err.status = isTimeout ? 408 : 0;
-    err.isTimeout = isTimeout;
+  } catch (err) {
+    clearTimeout(timerId);
+    if (err?.name === "AbortError") {
+      const timeoutErr = new Error(`Waktu tunggu /api/generate habis (${Math.round(timeoutMs / 1000)} detik).`);
+      timeoutErr.status = 504;
+      throw timeoutErr;
+    }
     throw err;
   } finally {
-    clearTimeout(timeoutId);
+    clearTimeout(timerId);
   }
 
   const rawText = await res.text();
-  let parsed = null;
+  let data = {};
   try {
-    parsed = JSON.parse(rawText);
-  } catch {}
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    data = {};
+  }
 
   if (!res.ok) {
-    const detail =
-      parsed?.error?.message ||
-      (typeof parsed?.error === "string" ? parsed.error : "") ||
-      parsed?.message ||
-      rawText.slice(0, 180).trim() ||
-      `HTTP ${res.status}`;
-
-    const err = new Error(detail);
+    const errMsg = data.message || data.error?.message || `HTTP ${res.status}`;
+    const err = new Error(errMsg);
     err.status = res.status;
     throw err;
   }
 
-  if (!parsed || typeof parsed !== "object") {
-    const err = new Error("Respons /api/generate bukan JSON yang valid.");
-    err.status = 502;
-    throw err;
-  }
-
-  return parsed;
+  return data;
 }
 
-async function prosesSatuBagianV4DenganAutoSplit(
-  teksBagian,
-  arahanUser,
-  kuotaSoalBagian,
-  adaFileLampiran,
-  labelProgres = "Bagian 1/1",
-  kedalamanSplit = 0
-) {
-  try {
-    perbaruiStatusLangkahAman(
-      2,
-      "active",
-      `2. Menyusun konsep, diagram & rumus (${labelProgres})...`
-    );
-
-    const resV4 = await panggilWebbelEngineV4({
-      material: teksBagian,
-      instruction: arahanUser,
-      quizCount: kuotaSoalBagian,
-      hasFile: adaFileLampiran
-    });
-
-    if (resV4 && Array.isArray(resV4.learning_units) && resV4.learning_units.length > 0) {
-      return [resV4];
-    }
-
-    throw new Error("Struktur learning_units kosong dari /api/generate.");
-  } catch (err) {
-    const status = Number(err?.status || 0);
-    const bolehSplit =
-      kedalamanSplit < 2 &&
-      teksBagian.length >= WEBBEL_MIN_KARAKTER_BISECT &&
-      (err?.isTimeout || status === 0 || status === 408 || status === 500 || status === 502 || status === 503 || status === 504);
-
-    if (bolehSplit) {
-      const belahan = belahDuaTeksAman(teksBagian);
-      if (belahan.length === 2) {
-        console.warn(`[Webbel V4] ${labelProgres} melampaui batas waktu, memecah otomatis menjadi 2 sub-bagian...`);
-        const soalPerBelahan = Math.max(3, Math.ceil(kuotaSoalBagian / 2));
-        const kiri = await prosesSatuBagianV4DenganAutoSplit(
-          belahan[0],
-          `${arahanUser}\nFokus khusus pada bagian pertama dari potongan materi ini tanpa mengulang topik lain.`.trim(),
-          soalPerBelahan,
-          adaFileLampiran,
-          `${labelProgres}.1`,
-          kedalamanSplit + 1
-        );
-        const kanan = await prosesSatuBagianV4DenganAutoSplit(
-          belahan[1],
-          `${arahanUser}\nFokus khusus pada bagian lanjutan dari potongan materi ini tanpa mengulang topik sebelumnya.`.trim(),
-          soalPerBelahan,
-          adaFileLampiran,
-          `${labelProgres}.2`,
-          kedalamanSplit + 1
-        );
-        return [...kiri, ...kanan];
-      }
-    }
-
-    throw err;
-  }
-}
-
-function gabungkanHasilPayloadV4(daftarPayload, konteksUtuh, targetSoalTotal) {
-  const validList = (Array.isArray(daftarPayload) ? daftarPayload : []).filter(
-    (p) => p && typeof p === "object"
-  );
-  if (validList.length === 0) return null;
-  if (validList.length === 1) {
-    const tunggal = { ...validList[0] };
-    tunggal.teks_sumber = String(konteksUtuh || "").slice(0, 48000);
-    return tunggal;
-  }
-
-  const pertama = validList[0];
-  const learningUnits = [];
-  const seenUnitTitle = new Set();
-  const formulas = [];
-  const seenFormula = new Set();
-  const keyTerms = [];
-  const seenTerm = new Set();
-  const wTips = [];
-  const seenTip = new Set();
-  const minigames = [];
-  const quiz = [];
-  const seenQuiz = new Set();
-  const refImages = [];
-  const ytQueries = [];
-
-  for (const item of validList) {
-    (Array.isArray(item.learning_units) ? item.learning_units : []).forEach((u, idx) => {
-      if (!u || typeof u !== "object") return;
-      const judul = String(u.title || u.subjudul || "").trim();
-      const key = judul.toLowerCase();
-      if (key && seenUnitTitle.has(key)) return;
-      if (key) seenUnitTitle.add(key);
-      learningUnits.push({
-        ...u,
-        unit_number: learningUnits.length + 1,
-        title: judul || `Bagian ${learningUnits.length + 1}`
-      });
-      const daftarMg = Array.isArray(item.subbab_minigame) ? item.subbab_minigame : [];
-      if (daftarMg[idx]) {
-        minigames.push(daftarMg[idx]);
-      }
-    });
-
-    (Array.isArray(item.formulas) ? item.formulas : []).forEach((f) => {
-      if (!f || !f.latex) return;
-      const key = String(f.latex).replace(/\s+/g, "").toLowerCase();
-      if (seenFormula.has(key)) return;
-      seenFormula.add(key);
-      formulas.push(f);
-    });
-
-    (Array.isArray(item.key_terms) ? item.key_terms : []).forEach((kt) => {
-      if (!kt || !kt.term) return;
-      const key = String(kt.term).trim().toLowerCase();
-      if (seenTerm.has(key)) return;
-      seenTerm.add(key);
-      keyTerms.push(kt);
-    });
-
-    (Array.isArray(item.w_tips) ? item.w_tips : []).forEach((wt) => {
-      if (!wt) return;
-      const key = String(wt.hook_title || wt.title || "").trim().toLowerCase();
-      if (key && seenTip.has(key)) return;
-      if (key) seenTip.add(key);
-      wTips.push(wt);
-    });
-
-    (Array.isArray(item.quiz) ? item.quiz : []).forEach((q) => {
-      if (!q || !q.question) return;
-      const key = String(q.question).trim().toLowerCase();
-      if (seenQuiz.has(key)) return;
-      seenQuiz.add(key);
-      quiz.push(q);
-    });
-
-    (Array.isArray(item.reference_images) ? item.reference_images : []).forEach((img) => {
-      if (img && img.url && !refImages.some((x) => x.url === img.url)) {
-        refImages.push(img);
-      }
-    });
-
-    (Array.isArray(item.youtube_queries) ? item.youtube_queries : []).forEach((yq) => {
-      if (yq && !ytQueries.includes(yq)) {
-        ytQueries.push(yq);
-      }
-    });
-  }
-
-  return {
-    ...pertama,
-    learning_units: learningUnits,
-    formulas: formulas.slice(0, 14),
-    key_terms: keyTerms.slice(0, 18),
-    w_tips: wTips.slice(0, 8),
-    subbab_minigame: minigames,
-    quiz: quiz.slice(0, Math.max(5, Number(targetSoalTotal) || 15)),
-    reference_images: refImages.slice(0, 8),
-    youtube_queries: ytQueries.slice(0, 6),
-    teks_sumber: String(konteksUtuh || "").slice(0, 48000)
-  };
-}
-
-async function prosesSatuChunkMateri(teksChunk, indeksChunk, totalChunk, arahanPengguna = "") {
-  const instruksiTambahan = arahanPengguna
-    ? `\nArahan khusus pengguna: "${arahanPengguna}"`
+/**
+ * Pipeline Terstruktur (/v1/chat/completions)
+ * Menghasilkan materi lengkap dengan minimal 4–7 sub-bab mendalam, rumus, dan video.
+ */
+async function prosesSatuChunkMateri(teksChunk, indeksChunk, totalChunk, arahanPengguna = "", daftarSubbabSudahAda = []) {
+  const infoBagian = totalChunk > 1 ? ` (Bagian ${indeksChunk + 1} dari ${totalChunk})` : "";
+  const blokArahan = arahanPengguna
+    ? `\nArahan Penyajian dari Siswa (ikuti gaya penyajian ini saat menjelaskan materi):\n"${arahanPengguna}"\n`
+    : "";
+  const blokAntiUlangChunk = daftarSubbabSudahAda.length > 0
+    ? `\nPERHATIAN — SUB-BAB BERIKUT SUDAH DIJELASKAN PADA BAGIAN SEBELUMNYA:\n${daftarSubbabSudahAda.map((j, i) => `${i + 1}. ${j}`).join("\n")}\nDILARANG keras membuat ulang atau mengulang penjelasan sub-bab di atas! Lanjutkan HANYA untuk topik/sub-bab baru yang belum dibahas.\n`
     : "";
 
-  const promptMateri = `Kamu adalah guru besar SMA & tutor UTBK-SNBT terbaik di Indonesia.
-Susun materi belajar yang mendalam, terstruktur dari konsep paling dasar (first-principles), menggunakan 100% Bahasa Indonesia baku yang mudah dipahami siswa, serta format LaTeX ($...$ untuk inline dan $$...$$ untuk rumus blok) untuk seluruh simbol matematika/sains.
-${totalChunk > 1 ? `Ini adalah bagian ke-${indeksChunk + 1} dari ${totalChunk} bagian dokumen. Fokus bahas tuntas isi bagian ini tanpa mengulang bagian lain.` : ""}${instruksiTambahan}
+  const promptMateri = `Kamu adalah guru pendamping belajar siswa SMA/UTBK terbaik di Indonesia.
+Tugasmu: mengolah Teks Materi / Topik Sumber${infoBagian} di bawah ini menjadi catatan belajar yang SANGAT MENDALAM, LENGKAP, TERSTRUKTUR, dan MUDAH DIPAHAMI.${blokArahan}${blokAntiUlangChunk}
 
-Keluarkan hasil PERSIS mengikuti format pemisah section berikut (tanpa pembuka/penutup di luar format):
+ATURAN MUTLAK (WAJIB DIPATUHI):
+1. **KEDALAMAN & KELENGKAPAN SUB-BAB**:
+   - Pecah topik menjadi **4 hingga 7 sub-bab komprehensif** yang runtut dari konsep dasar, klasifikasi/jenis, penurunan & variasi rumus, hingga penerapan soal!
+   - DILARANG menulis sub-bab pendek 1–2 kalimat! Setiap sub-bab WAJIB berisi penjelasan konsep mendalam (minimal 2 paragraf + poin-poin rinci + contoh soal/penerapan konkret).
+2. **KHUSUS MATERI EKSAKTA / HITUNGAN (Matematika, Fisika, Kimia, Statistika, Ekonomi Kuantitatif)**:
+   - Cantumkan **5–8 rumus lengkap** (rumus pokok, rumus turunan, variasi kasus seperti larutan elektrolit vs non-elektrolit, faktor van 't Hoff $i$, dsb.) di bagian ===RUMUS_UTAMA=== maupun di dalam sub-bab!
+   - Gunakan sintaks LaTeX bersih (\`$$...$$\` untuk rumus blok dan \`$...$\` untuk simbol inline).
+3. **ANTI-PENGULANGAN**: Jelaskan setiap sub-bab HANYA SATU KALI secara tuntas. Jangan membuat sub-bab "Kesimpulan/Penutup".
+4. **BAHASA 100% INDONESIA & FORMAT PERSIS**: Langsung mulai output dari baris ===JUDUL=== tanpa catatan berpikir. Jangan pernah menulis ===BIDANG=== di dalam teks judul.
+
+Teks Materi / Topik Sumber${infoBagian}:
+"""
+${teksChunk}
+"""
+
+Ikuti susunan keluaran ini secara persis:
 
 ===JUDUL===
-Judul materi yang jelas dan akademis
+Tulis satu baris judul materi yang bersih, jelas, dan spesifik (tanpa teks ===BIDANG===)
 
-===BIDANG===
-Nama mata pelajaran (contoh: Matematika, Fisika, Kimia, Biologi, Ekonomi, Sejarah, dll.)
+===MAPEL===
+Tulis satu nama mata pelajaran (contoh: Kimia, Fisika, Matematika, Biologi, Ekonomi, Sejarah)
 
 ===RINGKASAN===
-Ringkasan eksekutif 2-3 kalimat mengenai inti pembelajaran.
+Tulis 3 sampai 4 kalimat ringkasan inti materi agar siswa langsung paham gambaran besarnya.
 
 ===RUMUS_UTAMA===
-- Nama Rumus | $rumus_latex$ | simbol1: arti1; simbol2: arti2 | asal-usul atau syarat pemakaian rumus (tulis TIDAK ADA jika mapel non-hitungan)
+(Jika materi memiliki rumus/persamaan, wajib isi 4–8 blok rumus lengkap dipisah tanda ---. Jika murni non-eksakta tanpa rumus sama sekali, tulis: TIDAK_ADA)
 
-===DEFINISI_KUNCI===
-- Istilah Penting: Definisi akurat dan ringkas
+### Nama Rumus 1
+- **Rumus Utama**: $$tulis_rumus_latex_utama_disini$$
+- **Rumus Turunan**: $$tulis_rumus_turunan_atau_variasi_disini$$
+- **Simbol**: $x$ = arti simbol pertama; $y$ = arti simbol kedua
+- **Kapan Dipakai**: Penjelasan singkat kapan rumus ini digunakan
 
-===SUBBAB_MATERI===
-### 1. Nama Sub-bab Pertama
-Penjelasan mendalam mulai dari konsep dasar, langkah penurunan/logika, hingga contoh penerapan nyata.
+---
 
-### 2. Nama Sub-bab Kedua
-Penjelasan mendalam sub-bab berikutnya.
+### Nama Rumus 2
+- **Rumus Utama**: $$tulis_rumus_latex_kedua_disini$$
+- **Rumus Turunan**: $$tulis_variasi_jika_ada$$
+- **Simbol**: $a$ = arti simbol; $b$ = arti simbol
+- **Kapan Dipakai**: Penjelasan singkat kapan rumus ini digunakan
 
-===TIPS_TRIK===
-- Judul Strategi: Tips cepat, jembatan keledai, atau cara menghindari jebakan soal
+===ISTILAH_KUNCI===
+- **Nama Istilah 1**: Pengertian jelas dan spesifik
+- **Nama Istilah 2**: Pengertian jelas dan spesifik
+- **Nama Istilah 3**: Pengertian jelas dan spesifik
 
-===REFERENSI_YOUTUBE===
-- Judul Topik Video | Fokus pembelajaran singkat | kata kunci pencarian youtube
+===MATERI_LENGKAP===
+### 1. Nama Sub-Bab Pertama (Konsep Dasar & Klasifikasi)
+Tulis penjelasan runtut minimal 2 paragraf yang mudah dipahami, diikuti poin-poin terstruktur:
+- **Poin Utama A**: Penjelasan lengkap, jelas, dan langsung ke inti konsep.
+- **Poin Utama B**: Penjelasan lengkap, jelas, dan langsung ke inti konsep.
 
-MATERI SUMBER:
-"""
-${String(teksChunk || "").slice(0, 14500)}
-"""`;
+> **Contoh:** Berikan contoh konkret lengkap dengan langkah penyelesaiannya.
+> **Catatan Penting:** Tambahkan wawasan atau pendalaman konsep yang sering keluar saat ujian.
 
-  const raw = await panggilLiteLLM(
-    "tier-kompleks",
-    [{ role: "user", content: promptMateri }],
-    0.25,
-    false,
-    7000
-  );
+### 2. Nama Sub-Bab Kedua (Pendalaman & Variasi Kasus)
+Uraikan sub-bab kedua secara mendalam dengan pola rapi yang sama.
 
-  const parsed =
-    typeof parseHasilMateriTerstruktur === "function"
-      ? parseHasilMateriTerstruktur(raw)
-      : {
-          judul: "Materi Pembelajaran Webbel",
-          bidang: "Umum",
-          ringkasan_eksekutif: raw.slice(0, 260),
-          rumus_utama: [],
-          definisi_kunci: [],
-          bab_materi: [{ subjudul: `Bagian ${indeksChunk + 1}`, penjelasan: raw }],
-          tips_trick: [],
-          referensi_youtube: []
-        };
+### 3. Nama Sub-Bab Ketiga (Penerapan & Analisis Lanjutan)
+Uraikan sub-bab ketiga secara mendalam dengan pola rapi yang sama.
 
-  if (
-    (!Array.isArray(parsed.rumus_utama) || parsed.rumus_utama.length === 0) &&
-    typeof ekstrakRumusCadanganDariBab === "function"
-  ) {
-    parsed.rumus_utama = ekstrakRumusCadanganDariBab(parsed.bab_materi || []);
-  }
+### 4. Nama Sub-Bab Keempat (Studi Kasus & Perbandingan Konsep)
+Uraikan sub-bab keempat secara mendalam hingga seluruh aspek topik tuntas dibahas.
 
-  return parsed;
-}
+===TIPS_CEPAT===
+- **Judul Tip 1**: Cara mudah mengingat konsep atau membedakan istilah dalam materi ini.
+- **Judul Tip 2**: Poin jebakan yang sering muncul di soal ulangan/UTBK dan cara menghindarinya.
+- **Judul Tip 3**: Rumus cepat atau pola struktur utama yang wajib dihafal.
 
-async function jalankanDenganBatasParalel(items, batasKonkurensi, workerFn) {
-  const list = Array.isArray(items) ? items : [];
-  const hasil = new Array(list.length);
-  let cursor = 0;
+===VIDEO_YOUTUBE===
+Judul Topik Video 1 | Fokus pembahasan yang perlu disimak | kata kunci pencarian youtube spesifik
+Judul Topik Video 2 | Fokus pembahasan yang perlu disimak | kata kunci pencarian youtube spesifik
+Judul Topik Video 3 | Fokus pembahasan yang perlu disimak | kata kunci pencarian youtube spesifik`;
 
-  async function pekerja() {
-    while (cursor < list.length) {
-      const idx = cursor++;
-      hasil[idx] = await workerFn(list[idx], idx);
-    }
-  }
-
-  const jumlahWorker = Math.min(Math.max(1, batasKonkurensi), Math.max(1, list.length));
-  await Promise.all(Array.from({ length: jumlahWorker }, () => pekerja()));
-  return hasil;
-}
-
-function susunKonteksAkademikBersih(dataMateri) {
-  const d = dataMateri && typeof dataMateri === "object" ? dataMateri : {};
-  const bagian = [];
-
-  if (d.judul) bagian.push(`JUDUL MATERI: ${d.judul}`);
-  if (d.bidang) bagian.push(`BIDANG STUDI: ${d.bidang}`);
-  if (d.ringkasan_eksekutif) bagian.push(`RINGKASAN:\n${d.ringkasan_eksekutif}`);
-
-  if (Array.isArray(d.rumus_utama) && d.rumus_utama.length > 0) {
-    const teksRumus = d.rumus_utama
-      .map((r) => `- ${r.nama || "Rumus"}: $${r.rumus_latex || ""}$ (${r.turunan || r.kapan_dipakai || ""})`)
-      .join("\n");
-    bagian.push(`RUMUS UTAMA:\n${teksRumus}`);
-  }
-
-  if (Array.isArray(d.definisi_kunci) && d.definisi_kunci.length > 0) {
-    const teksDef = d.definisi_kunci
-      .map((item) => `- ${item.istilah}: ${item.definisi}`)
-      .join("\n");
-    bagian.push(`ISTILAH KUNCI:\n${teksDef}`);
-  }
-
-  if (Array.isArray(d.bab_materi) && d.bab_materi.length > 0) {
-    const teksBab = d.bab_materi
-      .map((bab) => `### ${bab.subjudul}\n${bab.penjelasan}`)
-      .join("\n\n");
-    bagian.push(`ISI MATERI:\n${teksBab}`);
-  }
-
-  const hasil = bagian.join("\n\n").trim();
-  return hasil || String(d.teks_sumber || "").trim();
-}
-
-async function ekstrakTeksDariLampiranVisualJikaAda() {
-  const potonganVisual = [];
-
-  if (typeof lampiranGambarBase64 !== "undefined" && lampiranGambarBase64) {
-    try {
-      const hasilImg = await panggilLiteLLM(
-        "tier-vision",
-        [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: "Transkripsikan seluruh teks, rumus matematika/sains (dalam format LaTeX $...$), tabel, dan poin penting pada gambar materi ini dalam Bahasa Indonesia secara lengkap dan akurat."
-              },
-              {
-                type: "image_url",
-                image_url: { url: lampiranGambarBase64 }
-              }
-            ]
-          }
-        ],
-        0.15,
-        false,
-        4096
-      );
-      if (hasilImg) potonganVisual.push(hasilImg);
-    } catch (err) {
-      console.warn("Ekstraksi gambar gagal dilewati:", err?.message || err);
-    }
-  }
-
-  if (
-    typeof lampiranModeVisionPDF !== "undefined" &&
-    lampiranModeVisionPDF &&
-    typeof lampiranPdfGambarList !== "undefined" &&
-    Array.isArray(lampiranPdfGambarList) &&
-    lampiranPdfGambarList.length > 0
-  ) {
-    const halamanList = lampiranPdfGambarList.slice(0, 12);
-    for (let i = 0; i < halamanList.length; i++) {
-      perbaruiStatusLangkahAman(
-        1,
-        "active",
-        `1. Membaca halaman PDF pindaian (${i + 1}/${halamanList.length})...`
-      );
-      try {
-        const teksHal = await panggilLiteLLM(
-          "tier-vision",
-          [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: `Transkripsikan seluruh teks, rumus (format LaTeX $...$), dan diagram pada halaman ${i + 1} dokumen ini dalam Bahasa Indonesia.`
-                },
-                {
-                  type: "image_url",
-                  image_url: { url: halamanList[i] }
-                }
-              ]
-            }
-          ],
-          0.15,
-          false,
-          3500
-        );
-        if (teksHal) potonganVisual.push(`--- Halaman ${i + 1} ---\n${teksHal}`);
-      } catch (err) {
-        console.warn(`OCR Vision halaman ${i + 1} gagal:`, err?.message || err);
-      }
-    }
-  }
-
-  return potonganVisual.join("\n\n").trim();
+  const raw = await panggilLiteLLM("tier-kompleks", [{ role: "user", content: promptMateri }], 0.25, false, 8192);
+  return parseHasilMateriTerstruktur(raw);
 }
 
 async function mulaiProsesBelajar() {
-  if (isSedangMemprosesBelajar) return;
+  const teksInput = document.getElementById("material-input").value.trim();
+  const adaFileLampiran = Boolean(lampiranDokumenTeks || lampiranPdfGambarList.length > 0 || lampiranGambarBase64);
 
-  const inputEl = document.getElementById("material-input");
-  const btnGenerate = document.getElementById("btn-generate");
-  const loadingBox = document.getElementById("loading-box");
-
-  const teksInput = String(inputEl?.value || "").trim();
-  const teksDokumen = typeof lampiranDokumenTeks !== "undefined" ? String(lampiranDokumenTeks || "").trim() : "";
-  const adaGambar = typeof lampiranGambarBase64 !== "undefined" && Boolean(lampiranGambarBase64);
-  const adaPdfVision =
-    typeof lampiranModeVisionPDF !== "undefined" &&
-    lampiranModeVisionPDF &&
-    typeof lampiranPdfGambarList !== "undefined" &&
-    Array.isArray(lampiranPdfGambarList) &&
-    lampiranPdfGambarList.length > 0;
-
-  if (!teksInput && !teksDokumen && !adaGambar && !adaPdfVision) {
-    alert("Masukkan topik, tempel catatan materi, atau unggah dokumen/gambar terlebih dahulu.");
-    if (inputEl) inputEl.focus();
+  if (!teksInput && !adaFileLampiran) {
+    alert("Masukkan teks materi, topik pelajaran, atau unggah file terlebih dahulu.");
     return;
   }
 
-  isSedangMemprosesBelajar = true;
-  if (btnGenerate) {
-    btnGenerate.disabled = true;
-    btnGenerate.style.opacity = "0.7";
-  }
-  if (loadingBox) {
-    loadingBox.classList.remove("hidden");
-  }
+  const overlay = document.getElementById("loading-overlay");
+  overlay.classList.remove("hidden");
 
-  perbaruiStatusLangkahAman(1, "active", "1. Membaca & membersihkan konteks materi...");
-  perbaruiStatusLangkahAman(2, "pending", "2. Menyusun intisari, rumus & diagram interaktif...");
-  perbaruiStatusLangkahAman(3, "pending", "3. Menyiapkan W Tips, minigame & arena kuis...");
+  setStepStatus(1, "active", "1. Membaca isi dokumen materi...");
+  setStepStatus(2, "", "2. Menyusun materi lengkap & simulasi visual...");
+  setStepStatus(3, "", "3. Membuat soal latihan bertingkat (Mudah, Sedang, Sulit)...");
 
   try {
-    const teksDariVision = await ekstrakTeksDariLampiranVisualJikaAda();
-    const gabunganSumber = [teksDokumen, teksDariVision, teksInput].filter(Boolean).join("\n\n").trim();
-    const arahanPenyajianUser = (teksDokumen || teksDariVision) && teksInput ? teksInput : "";
-    const adaFileLampiran = Boolean(teksDokumen || adaGambar || adaPdfVision);
-    const jumlahSoalTarget = Math.max(5, Number(typeof targetJumlahSoal !== "undefined" ? targetJumlahSoal : 15) || 15);
+    let bagianDokumenAkademik = [];
+    let arahanPenyajianUser = "";
 
-    perbaruiStatusLangkahAman(1, "done", "1. Materi & konteks berhasil dibaca");
-    perbaruiStatusLangkahAman(2, "active", "2. Menyusun materi dari konsep dasar, diagram & rumus...");
-    perbaruiStatusLangkahAman(3, "active", "3. Menyiapkan kuis HOTS & strategi W-Tips...");
-
-    // JALUR UTAMA: Webbel Dual-Architecture Engine v4 (/api/generate) dengan Auto-Chunking
-    try {
-      const daftarBagian = pecahMateriJadiBagianCerdas(gabunganSumber, WEBBEL_MAX_KARAKTER_PER_BAGIAN);
-      const totalBagian = Math.max(1, daftarBagian.length);
-      const kuotaPerBagian = Math.max(4, Math.ceil(jumlahSoalTarget / totalBagian));
-      const hasilBagianV4 = [];
-
-      for (let i = 0; i < totalBagian; i++) {
-        const label = totalBagian > 1 ? `Bagian ${i + 1}/${totalBagian}` : "Materi Utama";
-        const instruksiBagian =
-          totalBagian > 1
-            ? `${arahanPenyajianUser}\nIni adalah ${label} dari dokumen panjang. Jelaskan seluruh konsep pada bagian ini secara utuh tanpa mengulang sub-bab dari bagian lain.`.trim()
-            : arahanPenyajianUser;
-
-        const potonganHasil = await prosesSatuBagianV4DenganAutoSplit(
-          daftarBagian[i],
-          instruksiBagian,
-          kuotaPerBagian,
-          adaFileLampiran,
-          label,
-          0
-        );
-        hasilBagianV4.push(...potonganHasil);
+    if (adaFileLampiran) {
+      arahanPenyajianUser = teksInput;
+      if (lampiranDokumenTeks) {
+        bagianDokumenAkademik.push(`Isi Dokumen (${lampiranDokumenNama}):\n${lampiranDokumenTeks}`);
       }
+    } else {
+      bagianDokumenAkademik.push(teksInput);
+    }
 
-      const masterV4 = gabungkanHasilPayloadV4(hasilBagianV4, gabunganSumber, jumlahSoalTarget);
-      if (masterV4 && Array.isArray(masterV4.learning_units) && masterV4.learning_units.length > 0) {
-        const finalDataV4 =
-          typeof adaptDualArchitecturePayload === "function"
-            ? adaptDualArchitecturePayload(masterV4)
-            : typeof normalizeWebbelPayload === "function"
-            ? normalizeWebbelPayload(masterV4)
-            : masterV4;
-
-        finalDataV4.teks_sumber = gabunganSumber.slice(0, 48000);
-
-        perbaruiStatusLangkahAman(2, "done", "2. Intisari, diagram & rumus berhasil disusun");
-        perbaruiStatusLangkahAman(3, "done", "3. W Tips & arena kuis siap digunakan");
-
-        if (typeof sudahDidownload !== "undefined") sudahDidownload = false;
-        if (typeof simpanKeRiwayat === "function") simpanKeRiwayat(finalDataV4);
-        if (typeof simpanDraftAktif === "function") simpanDraftAktif(finalDataV4);
-        if (typeof tampilkanRuangBelajar === "function") {
-          tampilkanRuangBelajar(finalDataV4);
+    async function jalankanDenganBatasParalel(items, batasKonkurensi, workerFn) {
+      const hasil = new Array(items.length);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(batasKonkurensi, items.length) }, async () => {
+        while (cursor < items.length) {
+          const idx = cursor++;
+          hasil[idx] = await workerFn(items[idx], idx);
         }
+      });
+      await Promise.all(workers);
+      return hasil;
+    }
+
+    if (lampiranPdfGambarList.length > 0) {
+      setStepStatus(1, "active", `1. Membaca ${lampiranPdfGambarList.length} halaman PDF gambar...`);
+      let selesaiHal = 0;
+      const hasilHalamanPDF = await jalankanDenganBatasParalel(lampiranPdfGambarList, 3, async (itemHal) => {
+        const noHal = itemHal.pageNum;
+        const urlImg = itemHal.dataUrl;
+        try {
+          const kontenPesan = [
+            {
+              type: "text",
+              text: `Salin seluruh teks yang tertulis pada gambar halaman ${noHal} materi pelajaran ini secara lengkap dari atas ke bawah dalam bahasa aslinya (Bahasa Indonesia / Bahasa Jawa) tanpa komentar tambahan.`
+            },
+            {
+              type: "image_url",
+              image_url: { url: urlImg }
+            }
+          ];
+          const teksHal = await panggilLiteLLM("tier-vision", [{ role: "user", content: kontenPesan }], 0.15, false, 4096);
+          selesaiHal++;
+          setStepStatus(1, "active", `1. Membaca halaman PDF gambar (${selesaiHal}/${lampiranPdfGambarList.length})...`);
+          return `[Halaman ${noHal}]\n${bersihkanNoiseDanTag(teksHal)}`;
+        } catch (errVision) {
+          if (window.Tesseract) {
+            const ocrRes = await Tesseract.recognize(urlImg, "ind+eng");
+            selesaiHal++;
+            setStepStatus(1, "active", `1. Membaca halaman PDF gambar (${selesaiHal}/${lampiranPdfGambarList.length})...`);
+            return `[Halaman ${noHal}]\n${ocrRes.data.text}`;
+          }
+          throw errVision;
+        }
+      });
+      bagianDokumenAkademik.push(`Isi Dokumen PDF (${lampiranDokumenNama}):\n${hasilHalamanPDF.join("\n\n")}`);
+    }
+
+    if (lampiranGambarBase64) {
+      setStepStatus(1, "active", "1. Membaca teks pada foto materi...");
+      let hasilVision = "";
+      try {
+        hasilVision = await panggilLiteLLM("tier-vision", [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Salin seluruh teks dan poin penting pada gambar materi pelajaran ini secara lengkap tanpa komentar tambahan." },
+              { type: "image_url", image_url: { url: lampiranGambarBase64 } }
+            ]
+          }
+        ], 0.2, false, 4096);
+      } catch (errImg) {
+        if (window.Tesseract) {
+          const ocrImg = await Tesseract.recognize(lampiranGambarBase64, "ind+eng");
+          hasilVision = ocrImg.data.text;
+        } else {
+          throw errImg;
+        }
+      }
+      bagianDokumenAkademik.push(`Isi Gambar (${lampiranGambarNama}):\n${bersihkanNoiseDanTag(hasilVision)}`);
+    }
+
+    const materiAkademikMurni = bagianDokumenAkademik.join("\n\n---\n\n").trim();
+    const panjangKontenNyata = (lampiranDokumenTeks.length) + (lampiranPdfGambarList.length * 200) + (lampiranGambarBase64 ? 200 : 0) + teksInput.length;
+    if (materiAkademikMurni.length < 15 && panjangKontenNyata < 15) {
+      throw new Error("Isi materi terlalu singkat atau belum terbaca. Silakan ketik topik yang lebih jelas.");
+    }
+
+    const sumberTeksUtama = materiAkademikMurni.slice(0, 36000);
+
+    // =========================================================================
+    // JALUR UTAMA: WEBBEL DUAL-ARCHITECTURE ENGINE v4.0 (POST /api/generate)
+    // =========================================================================
+    setStepStatus(1, "done", "1. Materi & konteks berhasil dibaca");
+    setStepStatus(2, "active", "2. Menyusun materi lengkap dari konsep dasar, diagram & rumus...");
+    setStepStatus(3, "active", "3. Menyiapkan kuis HOTS & strategi W-Tips...");
+
+    let gunakanFallbackTerstruktur = false;
+
+    try {
+      const masterPayloadV4 = await panggilWebbelEngineV4({
+        material: materiAkademikMurni || teksInput,
+        instruction: arahanPenyajianUser,
+        quizCount: targetJumlahSoal,
+        hasFile: adaFileLampiran
+      }, 75000);
+
+      if (masterPayloadV4 && Array.isArray(masterPayloadV4.learning_units) && masterPayloadV4.learning_units.length > 0) {
+        masterPayloadV4.teks_sumber = sumberTeksUtama;
+        sanitasiMetadataMateri(masterPayloadV4);
+        setStepStatus(2, "done");
+        setStepStatus(3, "done");
+        sudahDidownload = false;
+        simpanKeRiwayat(masterPayloadV4);
+        simpanDraftAktif(masterPayloadV4);
+        tampilkanRuangBelajar(masterPayloadV4);
         return;
       }
+
+      // Payload kosong -> beralih ke pipeline terstruktur
+      gunakanFallbackTerstruktur = true;
     } catch (errV4) {
-      console.warn(
-        "Beralih otomatis ke pipeline chunked /v1/chat/completions:",
-        errV4?.message || "Engine v4 tidak tersedia"
-      );
+      const status = Number(errV4?.status || 0);
+
+      if (status === 401 || status === 403) {
+        throw new Error("Kunci akses gateway tidak valid (HTTP " + status + "). Periksa konfigurasi LITELLM_KEY.");
+      }
+
+      // Baik HTTP 404, 500, 502, maupun timeout 504 -> langsung alihkan ke pipeline terstruktur penuh
+      // agar pengguna tetap mendapatkan materi lengkap (bukan gagal/kosong).
+      console.warn("Beralih otomatis ke pipeline terstruktur /v1/chat/completions:", errV4?.message);
+      gunakanFallbackTerstruktur = true;
     }
 
-    // JALUR CADANGAN OTOMATIS: Chunked /v1/chat/completions (100% Tahan Banting)
-    const chunksMateri = pecahMateriJadiBagianCerdas(gabunganSumber, 13500);
-    const totalChunk = Math.max(1, chunksMateri.length);
+    if (!gunakanFallbackTerstruktur) return;
 
-    perbaruiStatusLangkahAman(
-      2,
-      "active",
-      `2. Menyusun materi terstruktur (${totalChunk} bagian)...`
-    );
+    // =========================================================================
+    // JALUR TERSTRUKTUR PENUH (/v1/chat/completions)
+    // =========================================================================
+    const chunks = pecahTeksJadiChunk(sumberTeksUtama, 14000);
+    setStepStatus(1, "done", `1. Materi berhasil dibaca (${chunks.length} bagian)`);
+    setStepStatus(2, "active", "2. Menyusun materi mendalam per sub-bab & rumus...");
 
-    const hasilPerChunk = await jalankanDenganBatasParalel(chunksMateri, 2, async (chunkTeks, idx) => {
-      perbaruiStatusLangkahAman(
-        2,
-        "active",
-        `2. Menyusun sub-bab, rumus & konsep (${idx + 1}/${totalChunk})...`
-      );
-      return await prosesSatuChunkMateri(chunkTeks, idx, totalChunk, arahanPenyajianUser);
-    });
+    const hasilChunks = [];
+    const daftarSubbabSudahAda = [];
 
-    const dataMateri =
-      typeof gabungkanDanDeduplikasiMateri === "function"
-        ? gabungkanDanDeduplikasiMateri(hasilPerChunk)
-        : hasilPerChunk[0];
+    for (let idx = 0; idx < chunks.length; idx++) {
+      if (chunks.length > 1) {
+        setStepStatus(2, "active", `2. Menyusun materi bagian ${idx + 1}/${chunks.length} (tanpa pengulangan)...`);
+      }
+      const resChunk = await prosesSatuChunkMateri(chunks[idx], idx, chunks.length, arahanPenyajianUser, daftarSubbabSudahAda);
+      hasilChunks.push(resChunk);
+      (resChunk.bab_materi || []).forEach(b => {
+        if (b && b.subjudul) daftarSubbabSudahAda.push(b.subjudul);
+      });
+    }
 
-    dataMateri.teks_sumber = gabunganSumber.slice(0, 48000);
-    const konteksBersih = susunKonteksAkademikBersih(dataMateri);
-
-    perbaruiStatusLangkahAman(2, "done", "2. Materi utama, rumus & istilah kunci selesai");
-    perbaruiStatusLangkahAman(3, "active", "3. Menyusun W Tips, visual interaktif, minigame & soal...");
-
-    const jmlMudah = Math.max(1, Math.round(jumlahSoalTarget * 0.34));
-    const jmlSedang = Math.max(1, Math.round(jumlahSoalTarget * 0.4));
-    const jmlSulit = Math.max(1, jumlahSoalTarget - jmlMudah - jmlSedang);
-
-    let progresMudah = 0;
-    let progresSedang = 0;
-    let progresSulit = 0;
-
-    const updateProgresSoal = () => {
-      const totalJadi = progresMudah + progresSedang + progresSulit;
-      perbaruiStatusLangkahAman(
-        3,
-        "active",
-        `3. Menyusun W Tips, minigame & kuis (${Math.min(totalJadi, jumlahSoalTarget)}/${jumlahSoalTarget} soal)...`
-      );
+    const materiTerpadu = gabungkanDanDeduplikasiMateri(hasilChunks);
+    const dataMateri = {
+      ...materiTerpadu,
+      teks_sumber: sumberTeksUtama
     };
 
-    const [wTipsHasil, minigameHasil, visualHasil, soalMudah, soalSedang, soalSulit] =
-      await Promise.all([
-        typeof buatDataWTipsTerstruktur === "function"
-          ? buatDataWTipsTerstruktur(dataMateri, konteksBersih)
-          : typeof konversiTipsLamaKeWTips === "function"
-          ? konversiTipsLamaKeWTips(dataMateri)
-          : [],
-        typeof buatDataMinigameSubbab === "function"
-          ? buatDataMinigameSubbab(dataMateri, konteksBersih)
-          : typeof bangunFallbackMinigameSubbab === "function"
-          ? bangunFallbackMinigameSubbab(dataMateri)
-          : [],
-        bangunVisualInteraktifAman(dataMateri, konteksBersih),
-        typeof buatPaketSoalTerarah === "function"
-          ? buatPaketSoalTerarah(
-              "tier-ringan",
-              "MUDAH",
-              jmlMudah,
-              dataMateri.judul,
-              dataMateri.bidang,
-              konteksBersih,
-              (n) => {
-                progresMudah = n;
-                updateProgresSoal();
-              }
-            )
-          : [],
-        typeof buatPaketSoalTerarah === "function"
-          ? buatPaketSoalTerarah(
-              "tier-menengah",
-              "SEDANG",
-              jmlSedang,
-              dataMateri.judul,
-              dataMateri.bidang,
-              konteksBersih,
-              (n) => {
-                progresSedang = n;
-                updateProgresSoal();
-              }
-            )
-          : [],
-        typeof buatPaketSoalTerarah === "function"
-          ? buatPaketSoalTerarah(
-              "tier-kompleks",
-              "SULIT",
-              jmlSulit,
-              dataMateri.judul,
-              dataMateri.bidang,
-              konteksBersih,
-              (n) => {
-                progresSulit = n;
-                updateProgresSoal();
-              }
-            )
-          : []
-      ]);
-
-    dataMateri.w_tips = Array.isArray(wTipsHasil) ? wTipsHasil : [];
-    dataMateri.subbab_minigame = Array.isArray(minigameHasil) ? minigameHasil : [];
-    dataMateri.visual_interaktif = visualHasil;
-    dataMateri.kuis = [...soalMudah, ...soalSedang, ...soalSulit].slice(0, jumlahSoalTarget);
-
-    perbaruiStatusLangkahAman(3, "done", "3. Seluruh materi, W Tips & kuis siap!");
-
-    if (typeof sudahDidownload !== "undefined") sudahDidownload = false;
-    if (typeof simpanKeRiwayat === "function") simpanKeRiwayat(dataMateri);
-    if (typeof simpanDraftAktif === "function") simpanDraftAktif(dataMateri);
-    if (typeof tampilkanRuangBelajar === "function") {
-      tampilkanRuangBelajar(dataMateri);
+    if (dataMateri.bab_materi.length === 0) {
+      const teksFallback = hasilChunks
+        .map(c => c.raw_fallback || "")
+        .filter(Boolean)
+        .join("\n\n");
+      dataMateri.bab_materi = [{
+        subjudul: dataMateri.judul,
+        penjelasan: teksFallback.length > 60 ? teksFallback : sumberTeksUtama.slice(0, 8000)
+      }];
     }
+
+    // Bersihkan judul dari ===BIDANG=== & pastikan video/rumus/ringkasan terisi lengkap
+    lengkapiKontenMinimalMateri(dataMateri);
+
+    // Susun materi akademik terstruktur sebagai bahan utama pembuatan soal & simulasi visual
+    const ringkasanMateriUntukSoal = susunKonteksAkademikBersih(dataMateri);
+
+    // Bangun data W Tips terstruktur, simulasi visual interaktif & minigame sub-bab secara paralel
+    const [hasilWTips, hasilVisual, hasilMinigame] = await Promise.all([
+      buatDataWTipsTerstruktur(dataMateri, ringkasanMateriUntukSoal),
+      buatDataVisualInteraktif(dataMateri, ringkasanMateriUntukSoal),
+      buatDataMinigameSubbab(dataMateri, ringkasanMateriUntukSoal)
+    ]);
+
+    dataMateri.w_tips = hasilWTips;
+    dataMateri.visual_interaktif = hasilVisual;
+    dataMateri.minigame_subbab = hasilMinigame;
+
+    setStepStatus(2, "done");
+    setStepStatus(3, "active", "3. Membuat soal latihan bertingkat (Mudah, Sedang, Sulit)...");
+
+    const perTier = targetJumlahSoal === 30 ? 10 : 5;
+    let cntMudah = 0, cntSedang = 0, cntSulit = 0;
+    const updateProgresSoal = () => {
+      setStepStatus(3, "active", `3. Menyusun soal (5 opsi A–E): Mudah ${cntMudah}/${perTier}, Sedang ${cntSedang}/${perTier}, Sulit ${cntSulit}/${perTier}...`);
+    };
+    updateProgresSoal();
+
+    const soalMudah = await buatPaketSoalTerarah("tier-menengah", "MUDAH", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntMudah = n;
+      updateProgresSoal();
+    });
+    const soalSedang = await buatPaketSoalTerarah("tier-menengah", "SEDANG", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntSedang = n;
+      updateProgresSoal();
+    });
+    const soalSulit = await buatPaketSoalTerarah("tier-kompleks", "SULIT", perTier, dataMateri.judul, dataMateri.bidang, ringkasanMateriUntukSoal, (n) => {
+      cntSulit = n;
+      updateProgresSoal();
+    });
+
+    dataMateri.kuis = [...soalMudah, ...soalSedang, ...soalSulit];
+    setStepStatus(3, "done");
+
+    sudahDidownload = false;
+    simpanKeRiwayat(dataMateri);
+    simpanDraftAktif(dataMateri);
+    tampilkanRuangBelajar(dataMateri);
   } catch (err) {
-    console.error("Kesalahan fatal saat memproses materi:", err);
-    alert(`Terjadi kendala saat memproses materi: ${err?.message || "Kesalahan tidak diketahui"}`);
+    console.error(err);
+    alert("Terjadi kendala saat memproses materi: " + err.message);
   } finally {
-    isSedangMemprosesBelajar = false;
-    if (btnGenerate) {
-      btnGenerate.disabled = false;
-      btnGenerate.style.opacity = "1";
-    }
-    if (loadingBox) {
-      loadingBox.classList.add("hidden");
-    }
+    overlay.classList.add("hidden");
   }
+}
+
+function susunKonteksAkademikBersih(dataMateri) {
+  sanitasiMetadataMateri(dataMateri);
+  const bagian = [];
+  bagian.push(`JUDUL MATERI: ${dataMateri.judul} (${dataMateri.bidang})`);
+  if (dataMateri.ringkasan_eksekutif) {
+    bagian.push(`RINGKASAN:\n${dataMateri.ringkasan_eksekutif}`);
+  }
+  if (dataMateri.definisi_kunci && dataMateri.definisi_kunci.length > 0) {
+    const defStr = dataMateri.definisi_kunci
+      .map(d => `- ${d.istilah}: ${d.definisi}`)
+      .join("\n");
+    bagian.push(`ISTILAH KUNCI:\n${defStr}`);
+  }
+  if (dataMateri.bab_materi && dataMateri.bab_materi.length > 0) {
+    const babStr = dataMateri.bab_materi
+      .map((b, i) => `### ${i + 1}. ${b.subjudul}\n${b.penjelasan}`)
+      .join("\n\n");
+    bagian.push(`URAIAN MATERI:\n${babStr}`);
+  }
+  return bagian.join("\n\n").slice(0, 14000);
 }

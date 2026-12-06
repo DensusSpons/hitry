@@ -3,10 +3,10 @@
 // =========================================================
 
 const LLM_TIMEOUT_BY_TIER = {
-  "tier-ringan": 35000,
-  "tier-menengah": 45000,
-  "tier-kompleks": 65000,
-  "tier-vision": 60000
+  "tier-ringan": 25000,
+  "tier-menengah": 30000,
+  "tier-kompleks": 35000,
+  "tier-vision": 45000
 };
 
 function jedaAsync(ms) {
@@ -16,41 +16,39 @@ function jedaAsync(ms) {
 function getUrutanFallbackTier(tierAwal) {
   const tier = String(tierAwal || "tier-menengah").trim();
 
-  const petaFallbackMenurun = {
-    "tier-kompleks": ["tier-kompleks", "tier-menengah", "tier-ringan"],
-    "tier-menengah": ["tier-menengah", "tier-ringan"],
-    "tier-ringan": ["tier-ringan"],
-    "tier-vision": ["tier-vision"]
-  };
-
-  if (petaFallbackMenurun[tier]) {
-    return petaFallbackMenurun[tier];
+  if (tier === "tier-vision") {
+    return ["tier-vision"];
   }
 
-  // Jika pemanggil mengirim nama model spesifik, jadikan prioritas utama lalu turun ke tier standar
+  const petaPrioritas = {
+    "tier-kompleks": ["tier-kompleks", "tier-menengah", "tier-ringan"],
+    "tier-menengah": ["tier-menengah", "tier-ringan"],
+    "tier-ringan": ["tier-ringan"]
+  };
+
+  if (petaPrioritas[tier]) {
+    return petaPrioritas[tier];
+  }
+
+  // Jika pemanggil mengirim nama model spesifik, jadikan prioritas utama lalu fallback menurun
   return [tier, "tier-menengah", "tier-ringan"];
 }
 
 function bersihkanOutputLLM(rawContent) {
   return String(rawContent || "")
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
     .trim();
 }
 
-async function kirimRequestTunggal(
-  tierModel,
-  messages,
-  temperature = 0.25,
-  jsonMode = false,
-  maxTokens = 8192
-) {
+async function kirimRequestTunggal(tierModel, messages, temperature = 0.25, jsonMode = false, maxTokens = 8192) {
   const endpointUrl =
     typeof getChatCompletionsUrl === "function"
       ? getChatCompletionsUrl()
       : `${String(typeof LITELLM_BASE !== "undefined" ? LITELLM_BASE : "").replace(/\/+$/, "")}/v1/chat/completions`;
 
   const apiKey = typeof LITELLM_KEY !== "undefined" ? LITELLM_KEY : "webbel-rahasia-2026";
-  const timeoutMs = LLM_TIMEOUT_BY_TIER[tierModel] || 50000;
+  const timeoutMs = LLM_TIMEOUT_BY_TIER[tierModel] || 35000;
 
   const payload = {
     model: tierModel,
@@ -111,15 +109,12 @@ async function kirimRequestTunggal(
     throw err;
   }
 
-  const msgObj = parsedBody?.choices?.[0]?.message || {};
-  const choiceText = parsedBody?.choices?.[0]?.text || "";
+  const choice = parsedBody?.choices?.[0];
   const rawOutput =
-    typeof msgObj.content === "string" && msgObj.content.trim().length > 0
-      ? msgObj.content
-      : typeof msgObj.reasoning_content === "string" && msgObj.reasoning_content.trim().length > 0
-      ? msgObj.reasoning_content
-      : choiceText;
-
+    choice?.message?.content ||
+    choice?.message?.reasoning_content ||
+    choice?.text ||
+    "";
   const teksOutput = bersihkanOutputLLM(rawOutput);
 
   if (!teksOutput) {
@@ -131,21 +126,12 @@ async function kirimRequestTunggal(
   return teksOutput;
 }
 
-async function panggilLiteLLM(
-  tierModel,
-  messages,
-  temperature = 0.25,
-  jsonMode = false,
-  maxTokens = 8192
-) {
+async function panggilLiteLLM(tierModel, messages, temperature = 0.25, jsonMode = false, maxTokens = 8192) {
   const urutanTier = getUrutanFallbackTier(tierModel);
   let errorTerakhir = null;
 
-  for (let i = 0; i < urutanTier.length; i++) {
-    const tierSaatIni = urutanTier[i];
-    const maksPercobaan = 2;
-
-    for (let attempt = 0; attempt < maksPercobaan; attempt++) {
+  for (const tierSaatIni of urutanTier) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         return await kirimRequestTunggal(tierSaatIni, messages, temperature, jsonMode, maxTokens);
       } catch (err) {
@@ -158,11 +144,7 @@ async function panggilLiteLLM(
         }
 
         // Jika model menolak parameter response_format json_object (HTTP 400), coba ulang tanpa jsonMode
-        if (
-          jsonMode &&
-          status === 400 &&
-          /response_format|json_object|json_validate_failed|Failed to validate JSON/i.test(err.message || "")
-        ) {
+        if (jsonMode && status === 400 && /response_format|json_object|json_validate/i.test(err.message || "")) {
           try {
             return await kirimRequestTunggal(tierSaatIni, messages, temperature, false, maxTokens);
           } catch (errNoJson) {
@@ -178,7 +160,7 @@ async function panggilLiteLLM(
         // Retry 1x dengan jeda singkat untuk error sementara (rate limit / bad gateway / jaringan)
         const bolehRetry = attempt === 0 && (status === 0 || status === 429 || status >= 500);
         if (bolehRetry) {
-          await jedaAsync(650 + Math.floor(Math.random() * 450));
+          await jedaAsync(500 + Math.floor(Math.random() * 350));
           continue;
         }
 
@@ -186,11 +168,7 @@ async function panggilLiteLLM(
       }
     }
 
-    if (i < urutanTier.length - 1) {
-      console.warn(
-        `[Webbel Gateway] Jalur ${tierSaatIni} gagal (${errorTerakhir?.message}), beralih ke ${urutanTier[i + 1]}...`
-      );
-    }
+    console.warn(`[Webbel Gateway] Jalur ${tierSaatIni} dialihkan ke tier cadangan:`, errorTerakhir?.message);
   }
 
   throw errorTerakhir || new Error("Semua jalur model AI sedang sibuk. Silakan coba beberapa saat lagi.");

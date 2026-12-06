@@ -3,7 +3,7 @@
 // =========================================================
 
 function escapeHtmlWorkspace(str) {
-  return String(str || "")
+  return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -12,15 +12,32 @@ function escapeHtmlWorkspace(str) {
 }
 
 function sanitizeHttpUrlWorkspace(rawUrl, fallbackUrl = "") {
-  const kandidat = String(rawUrl || "").trim();
+  const kandidat = String(rawUrl ?? "").trim();
   if (/^https?:\/\//i.test(kandidat)) {
     return kandidat;
   }
   return fallbackUrl;
 }
 
+function bersihkanTeksHeaderWorkspace(rawStr, fallbackStr = "") {
+  let teks = String(rawStr ?? "");
+  if (typeof bersihkanNoiseDanTag === "function") {
+    teks = bersihkanNoiseDanTag(teks);
+  }
+
+  teks = teks
+    .replace(/={2,}\s*[A-Z0-9_\-\s]{2,40}\s*={2,}/gi, " ")
+    .replace(/={2,}\s*(?:BIDANG|JUDUL|MAPEL|RINGKASAN_EKSEKUTIF|MATERI_LENGKAP|RUMUS_UTAMA|TIPS_CEPAT|VIDEO_YOUTUBE)\b/gi, " ")
+    .replace(/^(?:BIDANG|JUDUL|MATA PELAJARAN|MAPEL)\s*:\s*/i, "")
+    .replace(/^[\s=#*`"'•\-–—]+|[\s=#*`"']+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return teks || fallbackStr;
+}
+
 function formatTeksInlineWorkspace(teks) {
-  const aman = String(teks || "");
+  const aman = String(teks ?? "");
   if (typeof formatInlineMathSafe === "function") {
     return formatInlineMathSafe(aman);
   }
@@ -34,19 +51,23 @@ function renderKaTeXWorkspace(el) {
     return;
   }
   if (window.renderMathInElement) {
-    renderMathInElement(el, {
-      delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "$", right: "$", display: false }
-      ],
-      throwOnError: false
-    });
+    try {
+      renderMathInElement(el, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "$", right: "$", display: false }
+        ],
+        throwOnError: false
+      });
+    } catch (err) {
+      console.warn("KaTeX workspace warning:", err);
+    }
   }
 }
 
 function renderRingkasanEksekutifAman(rawRingkasan, targetEl) {
   if (!targetEl) return;
-  const sumber = String(rawRingkasan || "").trim();
+  const sumber = String(rawRingkasan ?? "").trim();
   if (!sumber) {
     targetEl.innerHTML = "";
     return;
@@ -100,11 +121,125 @@ function renderIsiSubbabAman(rawPenjelasan, targetEl) {
   }
 }
 
+function susunDaftarVideoYouTubeAman(data, judulBersih, bidangBersih, daftarBab) {
+  const rawList = Array.isArray(data?.referensi_youtube) ? data.referensi_youtube : [];
+  const hasilBersih = [];
+
+  rawList.forEach((vid) => {
+    if (!vid || typeof vid !== "object") return;
+    const topik = bersihkanTeksHeaderWorkspace(vid.judul_topik || vid.title || "", "");
+    const fokus = bersihkanTeksHeaderWorkspace(
+      vid.fokus_belajar || vid.deskripsi || vid.description || "",
+      "Simak pembahasan konsep dan penerapan materi ini."
+    );
+    const kataKunci = bersihkanTeksHeaderWorkspace(
+      vid.kata_kunci_youtube || vid.query || topik,
+      ""
+    );
+
+    if (!topik || /^tidak\s+ada\b/i.test(topik)) return;
+    hasilBersih.push({
+      judul_topik: topik,
+      fokus_belajar: fokus,
+      kata_kunci_youtube: kataKunci || `${topik} ${bidangBersih}`.trim()
+    });
+  });
+
+  if (hasilBersih.length > 0) {
+    return hasilBersih;
+  }
+
+  const labelBidang = bidangBersih && bidangBersih.toLowerCase() !== "umum" ? bidangBersih : "";
+  const kandidatAuto = [
+    {
+      judul_topik: `Konsep Dasar & Penjelasan Lengkap: ${judulBersih}`,
+      fokus_belajar: `Memahami fondasi konsep, definisi inti, dan alur berpikir materi ${judulBersih}.`,
+      kata_kunci_youtube: `${judulBersih} ${labelBidang} penjelasan lengkap`.trim()
+    },
+    {
+      judul_topik: `Latihan Soal & Pembahasan ${judulBersih}`,
+      fokus_belajar: `Langkah penyelesaian soal bertahap serta trik menghindari jebakan ujian pada topik ${judulBersih}.`,
+      kata_kunci_youtube: `contoh soal dan pembahasan ${judulBersih} ${labelBidang}`.trim()
+    }
+  ];
+
+  const subjudulUnik = [];
+  (Array.isArray(daftarBab) ? daftarBab : []).forEach((bab) => {
+    const sub = bersihkanTeksHeaderWorkspace(bab?.subjudul || "", "");
+    if (sub && sub.toLowerCase() !== judulBersih.toLowerCase() && !subjudulUnik.includes(sub)) {
+      subjudulUnik.push(sub);
+    }
+  });
+
+  if (subjudulUnik[0]) {
+    kandidatAuto.push({
+      judul_topik: `Pendalaman Sub-Bab: ${subjudulUnik[0]}`,
+      fokus_belajar: `Pembahasan visual dan detail konsep khusus bagian ${subjudulUnik[0]}.`,
+      kata_kunci_youtube: `${subjudulUnik[0]} ${judulBersih}`.trim()
+    });
+  }
+
+  if (subjudulUnik[1]) {
+    kandidatAuto.push({
+      judul_topik: `Pendalaman Sub-Bab: ${subjudulUnik[1]}`,
+      fokus_belajar: `Ulasan terarah serta contoh penerapan untuk bagian ${subjudulUnik[1]}.`,
+      kata_kunci_youtube: `${subjudulUnik[1]} ${judulBersih}`.trim()
+    });
+  }
+
+  return kandidatAuto;
+}
+
+function sinkronkanMinigameSubbabWorkspace(data, daftarBab) {
+  if (typeof minigameTuntasSet !== "undefined" && minigameTuntasSet instanceof Set) {
+    minigameTuntasSet.clear();
+  }
+  if (typeof minigameStateMap !== "undefined" && minigameStateMap && typeof minigameStateMap === "object") {
+    Object.keys(minigameStateMap).forEach((k) => delete minigameStateMap[k]);
+  }
+
+  const daftarTipeDefault = typeof bagiTipeMinigameShuffleBag === "function"
+    ? bagiTipeMinigameShuffleBag(daftarBab.length)
+    : daftarBab.map(() => "tap_match");
+
+  const rawMinigameList = Array.isArray(data?.minigame_subbab) ? data.minigame_subbab : [];
+  let hasilMinigame = [];
+
+  if (typeof validasiDanNormalisasiItemMinigame === "function") {
+    hasilMinigame = daftarBab.map((bab, idx) => {
+      const kandidatMg = rawMinigameList[idx];
+      if (kandidatMg && typeof kandidatMg === "object") {
+        return validasiDanNormalisasiItemMinigame(kandidatMg, daftarTipeDefault[idx], bab, idx, data);
+      }
+      if (typeof bangunFallbackMinigameUntukSatuSubbab === "function") {
+        return bangunFallbackMinigameUntukSatuSubbab(bab, idx, daftarTipeDefault[idx], data);
+      }
+      return validasiDanNormalisasiItemMinigame(null, daftarTipeDefault[idx], bab, idx, data);
+    });
+  } else if (typeof bangunFallbackMinigameSubbab === "function") {
+    hasilMinigame = bangunFallbackMinigameSubbab(data, daftarTipeDefault);
+  }
+
+  if (typeof minigameSubbabList !== "undefined") {
+    minigameSubbabList = hasilMinigame;
+  }
+  if (data && typeof data === "object") {
+    data.minigame_subbab = hasilMinigame;
+  }
+
+  return hasilMinigame;
+}
+
 function tampilkanRuangBelajar(data) {
   if (typeof adaptDualArchitecturePayload === "function") {
     data = adaptDualArchitecturePayload(data);
   }
   if (!data || typeof data !== "object") return;
+
+  const bidangBersih = bersihkanTeksHeaderWorkspace(data.bidang, "Umum");
+  const judulBersih = bersihkanTeksHeaderWorkspace(data.judul, "Materi Belajar");
+  data.bidang = bidangBersih;
+  data.judul = judulBersih;
 
   materiAktif = data;
   daftarSoal = Array.isArray(data.kuis) ? data.kuis : [];
@@ -114,15 +249,15 @@ function tampilkanRuangBelajar(data) {
   riwayatChatTutor = [
     {
       role: "system",
-      content: `Kamu adalah Tutor AI Webbel yang ramah dan jelas. Jawab pertanyaan siswa secara terstruktur dan 100% dalam Bahasa Indonesia (tanpa menampilkan proses berpikir) berdasarkan materi berikut.\nATURAN PENULISAN RUMUS: Gunakan sintaks LaTeX standar ($...$ untuk simbol/rumus di dalam kalimat, dan $$...$$ pada baris tersendiri untuk rumus utama). DILARANG membungkus rumus dengan tanda backtick (\`) dan hindari simbol markdown berlebihan.\nJudul: ${data.judul || "Materi Belajar"}\nRingkasan: ${data.ringkasan_eksekutif || ""}\nSumber: ${(data.teks_sumber || "").slice(0, 12000)}`
+      content: `Kamu adalah Tutor AI Webbel yang ramah dan jelas. Jawab pertanyaan siswa secara terstruktur dan 100% dalam Bahasa Indonesia (tanpa menampilkan proses berpikir) berdasarkan materi berikut.\nATURAN PENULISAN RUMUS: Gunakan sintaks LaTeX standar ($...$ untuk simbol/rumus di dalam kalimat, dan $$...$$ pada baris tersendiri untuk rumus utama). DILARANG membungkus rumus dengan tanda backtick (\`) dan hindari simbol markdown berlebihan.\nJudul: ${judulBersih}\nBidang: ${bidangBersih}\nRingkasan: ${data.ringkasan_eksekutif || ""}\nSumber: ${(data.teks_sumber || "").slice(0, 12000)}`
     }
   ];
 
   const subjectEl = document.getElementById("ws-subject");
-  if (subjectEl) subjectEl.innerText = data.bidang || "Umum";
+  if (subjectEl) subjectEl.innerText = bidangBersih;
 
   const titleEl = document.getElementById("ws-title");
-  if (titleEl) titleEl.innerText = data.judul || "Materi Belajar";
+  if (titleEl) titleEl.innerText = judulBersih;
 
   const quizBadgeEl = document.getElementById("quiz-count-badge");
   if (quizBadgeEl) quizBadgeEl.innerText = daftarSoal.length;
@@ -148,7 +283,7 @@ function tampilkanRuangBelajar(data) {
 
         const simbolChips = (Array.isArray(r.simbol) && r.simbol.length > 0)
           ? `<div class="formula-symbols-grid">
-              ${r.simbol.map(s => `
+              ${r.simbol.map((s) => `
                 <div class="formula-symbol-chip">
                   ${s.simbol ? `<span class="formula-symbol-key">${formatTeksInlineWorkspace(s.simbol)}</span>` : ""}
                   <span>${formatTeksInlineWorkspace(s.arti || "")}</span>
@@ -176,9 +311,9 @@ function tampilkanRuangBelajar(data) {
             <div class="formula-hero-top">
               <div class="formula-hero-title-wrap">
                 <span class="formula-hero-badge">RUMUS ${rIdx + 1}</span>
-                <span class="formula-hero-name">${escapeHtmlWorkspace(r.nama || `Rumus ${rIdx + 1}`)}</span>
+                <span class="formula-hero-name">${escapeHtmlWorkspace(bersihkanTeksHeaderWorkspace(r.nama, `Rumus ${rIdx + 1}`))}</span>
               </div>
-              <button type="button" class="btn-formula-visualize" onclick="bukaVisualisasiRumusTertentu(${rIdx})">
+              <button type="button" class="btn-formula-visualize" onclick="if (typeof bukaVisualisasiRumusTertentu === 'function') bukaVisualisasiRumusTertentu(${rIdx});">
                 🎬 Lihat Visualisasi
               </button>
             </div>
@@ -214,13 +349,13 @@ function tampilkanRuangBelajar(data) {
   const defSection = document.getElementById("definitions-wrapper");
   const listDef = Array.isArray(data.definisi_kunci) ? data.definisi_kunci : [];
   const refImages = (Array.isArray(data.gambar_referensi) ? data.gambar_referensi : [])
-    .filter(img => img && sanitizeHttpUrlWorkspace(img.image_url));
+    .filter((img) => img && sanitizeHttpUrlWorkspace(img.image_url));
 
   if (defSection) {
     const blokDefParts = [];
 
     if (listDef.length > 0) {
-      const cardsDef = listDef.map(item => `
+      const cardsDef = listDef.map((item) => `
         <div class="def-card">
           <div class="def-term">${formatTeksInlineWorkspace(item.istilah || "")}</div>
           <div class="def-text">${formatTeksInlineWorkspace(item.definisi || "")}</div>
@@ -236,7 +371,7 @@ function tampilkanRuangBelajar(data) {
     }
 
     if (refImages.length > 0) {
-      const imgCards = refImages.map(img => {
+      const imgCards = refImages.map((img) => {
         const safeImgUrl = escapeHtmlWorkspace(sanitizeHttpUrlWorkspace(img.image_url));
         const safePageUrl = escapeHtmlWorkspace(sanitizeHttpUrlWorkspace(img.source_page, "https://commons.wikimedia.org"));
         const safeTitle = escapeHtmlWorkspace(img.title || "Diagram Referensi");
@@ -272,39 +407,20 @@ function tampilkanRuangBelajar(data) {
   const chaptersEl = document.getElementById("chapters-container");
   if (chaptersEl) chaptersEl.innerHTML = "";
 
-  const daftarBab = (Array.isArray(data.bab_materi) && data.bab_materi.length > 0)
+  const rawBab = (Array.isArray(data.bab_materi) && data.bab_materi.length > 0)
     ? data.bab_materi
     : [{
-        subjudul: data.judul || "Ringkasan Materi",
+        subjudul: judulBersih,
         penjelasan: data.ringkasan_eksekutif || data.teks_sumber || "Materi berhasil dimuat."
       }];
 
-  if (typeof minigameTuntasSet !== "undefined" && minigameTuntasSet instanceof Set) {
-    minigameTuntasSet.clear();
-  }
-  if (typeof minigameStateMap !== "undefined" && minigameStateMap && typeof minigameStateMap === "object") {
-    Object.keys(minigameStateMap).forEach(k => delete minigameStateMap[k]);
-  }
+  const daftarBab = rawBab.map((bab, idx) => ({
+    ...bab,
+    subjudul: bersihkanTeksHeaderWorkspace(bab?.subjudul, `Sub-Bab ${idx + 1}`)
+  }));
+  data.bab_materi = daftarBab;
 
-  const daftarTipeDefault = typeof bagiTipeMinigameShuffleBag === "function"
-    ? bagiTipeMinigameShuffleBag(daftarBab.length)
-    : daftarBab.map(() => "tap_match");
-
-  const rawMinigameList = Array.isArray(data.minigame_subbab) ? data.minigame_subbab : [];
-  if (typeof validasiDanNormalisasiItemMinigame === "function") {
-    minigameSubbabList = daftarBab.map((bab, idx) => {
-      const kandidatMg = rawMinigameList[idx];
-      if (kandidatMg && typeof kandidatMg === "object") {
-        return validasiDanNormalisasiItemMinigame(kandidatMg, daftarTipeDefault[idx], bab, idx, data);
-      }
-      if (typeof bangunFallbackMinigameUntukSatuSubbab === "function") {
-        return bangunFallbackMinigameUntukSatuSubbab(bab, idx, daftarTipeDefault[idx], data);
-      }
-      return validasiDanNormalisasiItemMinigame(null, daftarTipeDefault[idx], bab, idx, data);
-    });
-  } else if (typeof bangunFallbackMinigameSubbab === "function") {
-    minigameSubbabList = bangunFallbackMinigameSubbab(data, daftarTipeDefault);
-  }
+  sinkronkanMinigameSubbabWorkspace(data, daftarBab);
 
   if (toolbarWrapper) {
     if (daftarBab.length > 0) {
@@ -340,7 +456,7 @@ function tampilkanRuangBelajar(data) {
           <div class="chapter-header-left">
             <span class="chapter-num">${idx + 1}</span>
             <div class="chapter-title-wrap">
-              <span class="chapter-title-text">${escapeHtmlWorkspace(bab.subjudul || `Sub-Bab ${idx + 1}`)}</span>
+              <span class="chapter-title-text">${escapeHtmlWorkspace(bab.subjudul)}</span>
               <span class="chapter-collapsed-hint">✓ Selesai dibaca • Ketuk untuk membuka kembali</span>
             </div>
           </div>
@@ -370,8 +486,15 @@ function tampilkanRuangBelajar(data) {
 
       if (typeof renderMinigameSubbab === "function") {
         renderMinigameSubbab(idx);
+      } else {
+        const mgBox = card.querySelector(`#minigame-box-${idx}`);
+        if (mgBox) mgBox.style.display = "none";
       }
     });
+  }
+
+  if (typeof updateProgresMinigameToolbar === "function") {
+    updateProgresMinigameToolbar();
   }
 
   // 4. Visual Interaktif Kanvas
@@ -383,12 +506,14 @@ function tampilkanRuangBelajar(data) {
     mulaiMesinVisual(visualObj, data.rumus_utama || []);
   }
 
-  // 5. Referensi Video YouTube
+  // 5. Referensi Video YouTube (Auto-generate jika kosong)
+  const daftarVideo = susunDaftarVideoYouTubeAman(data, judulBersih, bidangBersih, daftarBab);
+  data.referensi_youtube = daftarVideo;
+
   const vidContainer = document.getElementById("video-list-container");
   if (vidContainer) {
     vidContainer.innerHTML = "";
-    (data.referensi_youtube || []).forEach(vid => {
-      if (!vid) return;
+    daftarVideo.forEach((vid) => {
       const topik = vid.judul_topik || "Video Penjelasan Materi";
       const fokus = vid.fokus_belajar || "Simak pembahasan konsep sesuai materi ini.";
       const queryUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(vid.kata_kunci_youtube || topik)}`;
@@ -425,7 +550,7 @@ function tampilkanRuangBelajar(data) {
   const sksBannerReset = document.getElementById("sks-active-banner");
   if (sksBannerReset) sksBannerReset.classList.add("hidden");
 
-  document.querySelectorAll(".wtip-filter-btn").forEach(b => {
+  document.querySelectorAll(".wtip-filter-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tag === "#Semua");
   });
 
@@ -434,9 +559,9 @@ function tampilkanRuangBelajar(data) {
   }
 
   const tipsEl = document.getElementById("tips-container");
-  if (tipsEl && Array.isArray(wTipsAktifList)) {
+  if (tipsEl && typeof wTipsAktifList !== "undefined" && Array.isArray(wTipsAktifList)) {
     tipsEl.innerHTML = "";
-    wTipsAktifList.forEach(wt => {
+    wTipsAktifList.forEach((wt) => {
       const item = document.createElement("div");
       item.className = "tip-item";
       const ringkas = wt.w_way || wt.mnemonic_story || wt.explanation || "";
@@ -451,7 +576,7 @@ function tampilkanRuangBelajar(data) {
   if (tutorChatBox) {
     tutorChatBox.innerHTML = `
       <div class="tutor-msg ai">
-        Halo! Materi <strong>${escapeHtmlWorkspace(data.judul || "Belajar")}</strong> sudah siap. Ada bagian yang ingin ditanyakan atau dijelaskan lebih sederhana?
+        Halo! Materi <strong>${escapeHtmlWorkspace(judulBersih)}</strong> sudah siap. Ada bagian yang ingin ditanyakan atau dijelaskan lebih sederhana?
       </div>
     `;
     renderKaTeXWorkspace(tutorChatBox);
@@ -471,8 +596,8 @@ function tampilkanRuangBelajar(data) {
 }
 
 function bukaTab(tabId, btnEl) {
-  document.querySelectorAll(".tab-pane").forEach(p => p.classList.add("hidden"));
-  document.querySelectorAll(".ws-tab-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab-pane").forEach((p) => p.classList.add("hidden"));
+  document.querySelectorAll(".ws-tab-btn").forEach((b) => b.classList.remove("active"));
 
   const targetPane = document.getElementById(tabId);
   if (targetPane) {
@@ -482,7 +607,7 @@ function bukaTab(tabId, btnEl) {
   if (btnEl) {
     btnEl.classList.add("active");
   } else {
-    const autoBtn = Array.from(document.querySelectorAll(".ws-tab-btn")).find(b =>
+    const autoBtn = Array.from(document.querySelectorAll(".ws-tab-btn")).find((b) =>
       (b.getAttribute("onclick") || "").includes(`'${tabId}'`)
     );
     if (autoBtn) autoBtn.classList.add("active");
@@ -520,7 +645,7 @@ function tutupLaciDariBawah(idx) {
 }
 
 function aturSemuaLaciSubbab(tutupSemua) {
-  document.querySelectorAll(".chapter-card").forEach(card => {
+  document.querySelectorAll(".chapter-card").forEach((card) => {
     card.classList.toggle("collapsed", tutupSemua);
     const btn = card.querySelector(".chapter-header-btn");
     if (btn) btn.setAttribute("aria-expanded", String(!tutupSemua));
@@ -545,4 +670,13 @@ function kembaliKeBeranda() {
     renderRiwayatTerakhir();
   }
   window.scrollTo(0, 0);
+}
+
+if (typeof window !== "undefined") {
+  window.tampilkanRuangBelajar = tampilkanRuangBelajar;
+  window.bukaTab = bukaTab;
+  window.toggleLaciSubbab = toggleLaciSubbab;
+  window.tutupLaciDariBawah = tutupLaciDariBawah;
+  window.aturSemuaLaciSubbab = aturSemuaLaciSubbab;
+  window.kembaliKeBeranda = kembaliKeBeranda;
 }
