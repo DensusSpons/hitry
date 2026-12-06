@@ -3,7 +3,6 @@
 // =========================================================
 
 function bersihkanNoiseDanTag(teks) {
-<<<<<<< HEAD
   let s = typeof teks === "string" ? teks : String(teks || "");
 
   // 1. Hapus blok <think>...</think> maupun <think> yang terpotong tanpa penutup
@@ -85,123 +84,6 @@ function parseBlokRumusUtama(rawRumus) {
     let rumusLatex = "";
     let turunan = "";
     let simbolList = [];
-=======
-  let hasil = typeof teks === "string" ? teks : String(teks || "");
-
-  // 1. Hapus blok reasoning/thinking tertutup maupun tag yatim yang bocor
-  hasil = hasil
-    .replace(/<(?:think|thinking|reasoning|reflection)>[\s\S]*?<\/(?:think|thinking|reasoning|reflection)>/gi, "")
-    .replace(/<\/?(?:think|thinking|reasoning|reflection)>/gi, "");
-
-  // 2. Hapus markdown code fence pembungkus luar tanpa merusak inline code biasa
-  hasil = hasil
-    .replace(/```[a-zA-Z0-9_-]*\s*\n?/g, "")
-    .replace(/```/g, "");
-
-  // 3. Hapus tag XML struktural internal prompt (tetap pertahankan HTML valid seperti <div>, <span>, <table>)
-  hasil = hasil.replace(
-    /<\/?(?:JUDUL|MAPEL|BIDANG|RINGKASAN|DEFINISI|ISTILAH|ISTILAH_KUNCI|TOKOH|ARTI|BAB|SUBJUDUL|PENJELASAN|CONTOH|PENGAYAAN|RUMUS|RUMUS_UTAMA|MATERI|MATERI_LENGKAP|TIP|TIPS|TIPS_CEPAT|JUDUL_TIP|ISI_TIP|VIDEO|VIDEO_YOUTUBE|TOPIK_VIDEO|FOKUS_VIDEO|KATA_KUNCI|OUTPUT|RESPONSE|ANSWER|RESULT)>/gi,
-    ""
-  );
-
-  // 4. Rapikan asterisk berlebih & spasi vertikal berlebihan
-  return hasil
-    .replace(/\*{3,}/g, "**")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-function cariPosisiSection(teksUtuh, namaSection, dariIndex = 0, pakaiTerakhir = false) {
-  const penandaPersis = `===${namaSection}===`;
-  const idxPersis = pakaiTerakhir
-    ? teksUtuh.lastIndexOf(penandaPersis)
-    : teksUtuh.indexOf(penandaPersis, dariIndex);
-
-  if (idxPersis !== -1) {
-    return { index: idxPersis, length: penandaPersis.length };
-  }
-
-  const regex = new RegExp(`===\\s*${namaSection}\\s*===`, "gi");
-  let match;
-  let kandidat = null;
-  while ((match = regex.exec(teksUtuh)) !== null) {
-    if (!pakaiTerakhir && match.index >= dariIndex) {
-      return { index: match.index, length: match[0].length };
-    }
-    if (pakaiTerakhir) {
-      kandidat = { index: match.index, length: match[0].length };
-    }
-  }
-  return kandidat;
-}
-
-function ambilBagianSection(teksUtuh, namaSection, daftarSectionBerikutnya) {
-  const awal = cariPosisiSection(teksUtuh, namaSection, 0, true);
-  if (!awal) return "";
-
-  const mulaiKonten = awal.index + awal.length;
-  let idxAkhir = teksUtuh.length;
-
-  for (const nextSec of daftarSectionBerikutnya) {
-    const posNext = cariPosisiSection(teksUtuh, nextSec, mulaiKonten, false);
-    if (posNext && posNext.index < idxAkhir) {
-      idxAkhir = posNext.index;
-    }
-  }
-
-  return bersihkanNoiseDanTag(teksUtuh.slice(mulaiKonten, idxAkhir));
-}
-
-function normalisasiLatexRumus(raw) {
-  let s = String(raw || "")
-    .replace(/<(?:think|thinking|reasoning|reflection)>[\s\S]*?<\/(?:think|thinking|reasoning|reflection)>/gi, "")
-    .replace(/<\/?(?:think|thinking|reasoning|reflection)>/gi, "")
-    .replace(/`/g, "")
-    .replace(/\\\[/g, "$$")
-    .replace(/\\\]/g, "$$")
-    .replace(/\\\(/g, "$")
-    .replace(/\\\)/g, "$")
-    .trim();
-
-  // Hilangkan delimiter luar $$...$$ atau $...$ agar siap dibungkus ulang secara konsisten
-  s = s
-    .replace(/^\$\$\s*/, "")
-    .replace(/\s*\$\$$/, "")
-    .replace(/^\$\s*/, "")
-    .replace(/\s*\$$/, "")
-    .trim();
-
-  // Perbaiki command LaTeX yang double-escaped (\\frac -> \frac) tanpa merusak \\ ganti baris matriks
-  s = s.replace(
-    /\\\\(frac|dfrac|tfrac|sqrt|sum|prod|int|lim|sin|cos|tan|cot|sec|csc|log|ln|exp|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|omega|Delta|Gamma|Theta|Lambda|Pi|Sigma|Omega|cdot|times|div|pm|mp|neq|leq|geq|approx|equiv|propto|infty|partial|nabla|rightarrow|leftarrow|leftrightarrow|Rightarrow|Leftarrow|Leftrightarrow|text|mathrm|mathbf|mathit|mathcal|left|right|big|Big|bar|vec|hat|tilde|overline|underline|binom|choose)\b/g,
-    "\\$1"
-  );
-
-  // Hapus tanda baca penutup kalimat yang menempel di ujung rumus tunggal
-  s = s.replace(/[.,;]+$/, "").trim();
-
-  return s;
-}
-
-function parseBlokRumusUtama(rawRumus) {
-  if (!rawRumus) return [];
-  const cekKosong = rawRumus.trim();
-  if (/TIDAK[_\s]+ADA/i.test(cekKosong) || /^tidak\s+ada\s+rumus/i.test(cekKosong)) {
-    return [];
-  }
-
-  const hasil = [];
-  const blokList = rawRumus.split(/---+|\n(?=###\s+)/).map(b => b.trim()).filter(Boolean);
-
-  for (const blok of blokList) {
-    const baris = blok.split(/\n+/).map(l => l.trim()).filter(Boolean);
-    if (baris.length === 0) continue;
-
-    let nama = "";
-    let rumusLatex = "";
-    let turunan = "";
-    const simbolList = [];
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     let kapanDipakai = "";
 
     for (const line of baris) {
@@ -209,7 +91,6 @@ function parseBlokRumusUtama(rawRumus) {
         nama = line.replace(/^###\s+(?:\d+[.)]\s*)?/, "").replace(/\*\*/g, "").trim();
       } else if (/^(?:[-*•]\s*)?(?:\*\*)?Nama\s*Rumus(?:\*\*)?\s*:/i.test(line)) {
         nama = line.replace(/^(?:[-*•]\s*)?(?:\*\*)?Nama\s*Rumus(?:\*\*)?\s*:/i, "").replace(/\*\*/g, "").trim();
-<<<<<<< HEAD
       } else if (/^(?:[-*•]\s*)?(?:\*\*)?Rumus\s*Utama(?:\*\*)?\s*:/i.test(line)) {
         rumusLatex = normalisasiLatexRumus(line.replace(/^(?:[-*•]\s*)?(?:\*\*)?Rumus\s*Utama(?:\*\*)?\s*:/i, ""));
       } else if (/^(?:[-*•]\s*)?(?:\*\*)?(?:Rumus\s*Turunan|Variasi)(?:\*\*)?\s*:/i.test(line)) {
@@ -224,47 +105,14 @@ function parseBlokRumusUtama(rawRumus) {
             simbolList.push({
               simbol: p.slice(0, eqIdx).trim(),
               arti: p.slice(eqIdx + 1).trim()
-=======
-      } else if (/^(?:[-*•]\s*)?(?:\*\*)?Rumus(?:\s*Utama)?(?:\*\*)?\s*:/i.test(line)) {
-        rumusLatex = normalisasiLatexRumus(
-          line.replace(/^(?:[-*•]\s*)?(?:\*\*)?Rumus(?:\s*Utama)?(?:\*\*)?\s*:/i, "")
-        );
-      } else if (/^(?:[-*•]\s*)?(?:\*\*)?(?:Rumus\s*Turunan|Turunan|Variasi)(?:\*\*)?\s*:/i.test(line)) {
-        turunan = line
-          .replace(/^(?:[-*•]\s*)?(?:\*\*)?(?:Rumus\s*Turunan|Turunan|Variasi)(?:\*\*)?\s*:/i, "")
-          .trim();
-      } else if (/^(?:[-*•]\s*)?(?:\*\*)?(?:Keterangan\s*Simbol|Simbol)(?:\*\*)?\s*:/i.test(line)) {
-        const rawSim = line
-          .replace(/^(?:[-*•]\s*)?(?:\*\*)?(?:Keterangan\s*Simbol|Simbol)(?:\*\*)?\s*:/i, "")
-          .trim();
-        rawSim.split(/[;|]/).forEach(part => {
-          const p = part.trim();
-          if (!p) return;
-          const eqMatch = p.match(/^(.+?)\s*(?:=|:|–|-)\s*(.+)$/);
-          if (eqMatch) {
-            simbolList.push({
-              simbol: eqMatch[1].trim(),
-              arti: eqMatch[2].trim()
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
             });
           } else {
             simbolList.push({ simbol: "", arti: p });
           }
         });
-<<<<<<< HEAD
       } else if (/^(?:[-*•]\s*)?(?:\*\*)?(?:Kapan\s*Dipakai|Kegunaan)(?:\*\*)?\s*:/i.test(line)) {
         kapanDipakai = line.replace(/^(?:[-*•]\s*)?(?:\*\*)?(?:Kapan\s*Dipakai|Kegunaan)(?:\*\*)?\s*:/i, "").replace(/\*\*/g, "").trim();
       } else if (!rumusLatex && (line.includes("$$") || line.includes("\\frac") || line.includes("\\sum") || line.includes("\\sqrt") || line.includes("="))) {
-=======
-      } else if (/^(?:[-*•]\s*)?(?:\*\*)?(?:Kapan\s*Dipakai|Penggunaan|Syarat\s*Batas)(?:\*\*)?\s*:/i.test(line)) {
-        kapanDipakai = line
-          .replace(/^(?:[-*•]\s*)?(?:\*\*)?(?:Kapan\s*Dipakai|Penggunaan|Syarat\s*Batas)(?:\*\*)?\s*:/i, "")
-          .trim();
-      } else if (
-        !rumusLatex &&
-        (line.includes("$$") || line.includes("\\frac") || line.includes("\\sum") || line.includes("\\sqrt") || line.includes("="))
-      ) {
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
         rumusLatex = normalisasiLatexRumus(line);
       }
     }
@@ -287,36 +135,20 @@ function ekstrakRumusCadanganDariBab(babMateri) {
   const ditemukan = [];
   const seen = new Set();
 
-<<<<<<< HEAD
   (babMateri || []).forEach((bab) => {
     const teks = String(bab.penjelasan || "");
     const matches = teks.match(/\$\$([\s\S]+?)\$\$/g) || [];
-=======
-  (babMateri || []).forEach((bab, idx) => {
-    const teks = String(bab?.penjelasan || "");
-    const judulBabBersih = String(bab?.subjudul || `Sub-Bab ${idx + 1}`).replace(/<[^>]+>/g, "").trim();
-    const matches = teks.match(/\$\$([\s\S]+?)\$\$/g) || [];
-
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     matches.forEach(m => {
       const bersih = normalisasiLatexRumus(m);
       const norm = bersih.replace(/\s+/g, "");
       if (bersih.length >= 3 && !seen.has(norm)) {
         seen.add(norm);
         ditemukan.push({
-<<<<<<< HEAD
           nama: `${bab.subjudul} (Rumus ${ditemukan.length + 1})`,
           rumus_latex: bersih,
           turunan: "",
           simbol: [],
           kapan_dipakai: `Bagian dari sub-bab ${bab.subjudul}.`
-=======
-          nama: `${judulBabBersih} (Rumus ${ditemukan.length + 1})`,
-          rumus_latex: bersih,
-          turunan: "",
-          simbol: [],
-          kapan_dipakai: `Bagian dari sub-bab ${judulBabBersih}.`
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
         });
       }
     });
@@ -327,7 +159,6 @@ function ekstrakRumusCadanganDariBab(babMateri) {
 
 function parseHasilMateriTerstruktur(rawTeks) {
   let teks = (typeof rawTeks === "string" ? rawTeks : String(rawTeks || ""))
-<<<<<<< HEAD
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/<think>[\s\S]*$/gi, "")
     .trim();
@@ -335,15 +166,6 @@ function parseHasilMateriTerstruktur(rawTeks) {
   const posJudul = teks.indexOf("===JUDUL===");
   if (posJudul !== -1) {
     teks = teks.slice(posJudul);
-=======
-    .replace(/<(?:think|thinking|reasoning|reflection)>[\s\S]*?<\/(?:think|thinking|reasoning|reflection)>/gi, "")
-    .replace(/<\/?(?:think|thinking|reasoning|reflection)>/gi, "")
-    .trim();
-
-  const posJudul = cariPosisiSection(teks, "JUDUL", 0, false);
-  if (posJudul) {
-    teks = teks.slice(posJudul.index);
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   }
 
   const urutanSection = [
@@ -360,29 +182,20 @@ function parseHasilMateriTerstruktur(rawTeks) {
   let judul = ambilBagianSection(teks, "JUDUL", urutanSection.slice(1))
     .replace(/[\r\n]+/g, " ")
     .replace(/^#+\s*/, "")
-<<<<<<< HEAD
     .replace(/\*\*/g, "")
-=======
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     .slice(0, 120)
     .trim();
   if (!judul) judul = "Ringkasan Materi Belajar";
 
   let bidang = ambilBagianSection(teks, "MAPEL", urutanSection.slice(2))
     .replace(/[\r\n]+/g, " ")
-<<<<<<< HEAD
     .replace(/\*\*/g, "")
-=======
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
     .slice(0, 40)
     .trim();
   if (!bidang) bidang = "Umum";
 
   const ringkasan = ambilBagianSection(teks, "RINGKASAN", urutanSection.slice(3));
-<<<<<<< HEAD
 
-=======
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   const rawRumus = ambilBagianSection(teks, "RUMUS_UTAMA", urutanSection.slice(4));
   const rumus_utama = parseBlokRumusUtama(rawRumus);
 
@@ -396,11 +209,7 @@ function parseHasilMateriTerstruktur(rawTeks) {
       const matchBold = bersihBaris.match(/^\*\*(.+?)\*\*\s*[:\-–]\s*(.+)$/);
       if (matchBold) {
         definisi_kunci.push({
-<<<<<<< HEAD
           istilah: matchBold[1].replace(/\*\*/g, "").trim(),
-=======
-          istilah: matchBold[1].trim(),
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
           definisi: matchBold[2].trim()
         });
       } else if (bersihBaris.includes(":")) {
@@ -448,11 +257,7 @@ function parseHasilMateriTerstruktur(rawTeks) {
       const matchBold = bersihBaris.match(/^\*\*(.+?)\*\*\s*[:\-–]\s*(.+)$/);
       if (matchBold) {
         tips_trick.push({
-<<<<<<< HEAD
           judul_tip: matchBold[1].replace(/\*\*/g, "").trim(),
-=======
-          judul_tip: matchBold[1].trim(),
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
           isi_tip: matchBold[2].trim()
         });
       } else {
@@ -502,20 +307,12 @@ function parseHasilMateriTerstruktur(rawTeks) {
 }
 
 function pecahTeksJadiChunk(teks, maksKarakter = 14000) {
-<<<<<<< HEAD
   if (teks.length <= maksKarakter) return [teks];
   const paragrafList = teks.split(/\n\n+/);
-=======
-  const sumber = String(teks || "");
-  if (sumber.length <= maksKarakter) return [sumber];
-
-  const paragrafList = sumber.split(/\n\n+/);
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
   const chunks = [];
   let buffer = "";
 
   for (const p of paragrafList) {
-<<<<<<< HEAD
     if ((buffer.length + p.length + 2) > maksKarakter && buffer.length > 0) {
       chunks.push(buffer.trim());
       buffer = p;
@@ -526,27 +323,3 @@ function pecahTeksJadiChunk(teks, maksKarakter = 14000) {
   if (buffer.trim()) chunks.push(buffer.trim());
   return chunks;
 }
-=======
-    if (p.length > maksKarakter) {
-      if (buffer.trim()) {
-        chunks.push(buffer.trim());
-        buffer = "";
-      }
-      for (let i = 0; i < p.length; i += maksKarakter) {
-        chunks.push(p.slice(i, i + maksKarakter).trim());
-      }
-      continue;
-    }
-
-    if ((buffer.length + p.length + 2) > maksKarakter && buffer.length > 0) {
-      chunks.push(buffer.trim());
-      buffer = p;
-    } else {
-      buffer += (buffer ? "\n\n" : "") + p;
-    }
-  }
-
-  if (buffer.trim()) chunks.push(buffer.trim());
-  return chunks;
-}
->>>>>>> a0f3bd0 (Update workspace UI, payload normalizer, and learning pipeline)
