@@ -26,7 +26,7 @@ const PROVIDERS = {
   },
   nvidia_nim: {
     url: "https://integrate.api.nvidia.com/v1/chat/completions",
-    keyEnv: "NVIDIA_NIM_API_KEY",
+    keyEnv: "NVIDIA_API_KEY",
     maxContext: 1048576
   },
   openrouter: {
@@ -41,7 +41,7 @@ const PROVIDERS = {
   },
   zai: {
     url: "https://api.z.ai/api/paas/v4/chat/completions",
-    keyEnv: "ZAI_API_KEY",
+    keyEnv: "ZHIPU_API_KEY",
     maxContext: 200000
   },
   modelscope: {
