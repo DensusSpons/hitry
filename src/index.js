@@ -1,16 +1,16 @@
 /**
  * Multi-Provider AI Gateway + WEBBEL DUAL-ARCHITECTURE CONTENT ENGINE (Cloudflare Worker)
- * 22 Provider Aktif + Context-Aware Routing + Ultra-Low-Token Health Check
+ * 22 Provider Aktif + Context-Aware Routing + Dual Pedagogical DNA (AI "X" Narrative & AI "Y" Exact)
  *
  * Endpoint Gateway & Health Check:
- * 1. GET /cek-api            -> Mode default (0 Token): Cek validitas key via GET /models (fallback micro-ping 5 token jika /models tidak tersedia)
- * 2. GET /cek-api?mode=ping  -> Mode tes inference nyata super irit (~2-6 token per provider, 1 model perwakilan per provider)
- * 3. GET /status             -> Passive Health Check (0 Token): Lihat status NYALA / COOLDOWN dari riwayat chat asli user
- * 4. GET /health/liveliness  -> Cek daftar provider yang aktif terkonfigurasi
- * 5. GET /health             -> Cek status Webbel Dual-Architecture Content Engine
+ * 1. GET /cek-api              -> Mode default (0 Token): Cek validitas key via GET /models (fallback micro-ping 5 token jika /models tidak tersedia)
+ * 2. GET /cek-api?mode=ping    -> Mode tes inference nyata super irit (~2-6 token per provider, 1 model perwakilan per provider)
+ * 3. GET /status               -> Passive Health Check (0 Token): Lihat status NYALA / COOLDOWN dari riwayat chat asli user
+ * 4. GET /health/liveliness    -> Cek daftar provider yang aktif terkonfigurasi
+ * 5. GET /health               -> Cek status Webbel Dual-Architecture Content Engine
  * 6. POST /v1/chat/completions -> OpenAI-Compatible Multi-Provider Gateway
- * 7. POST /api/generate      -> Webbel Dual-Architecture Pipeline (Pola Claude + Pola ChatGPT + HOTS Quiz)
- * 8. POST /api/tutor         -> Webbel Mini Tutor AI (#tutor-card)
+ * 7. POST /api/generate        -> Webbel Dual-Architecture Pipeline v4.0 (DNA AI "X" + DNA AI "Y" + HOTS Quiz)
+ * 8. POST /api/tutor           -> Webbel Mini Tutor AI (#tutor-card)
  */
 
 const PROVIDERS = {
@@ -146,7 +146,7 @@ const TIER_MODELS = {
     { provider: "groq", model: "llama-3.1-8b-instant", maxContext: 131072 }
   ],
 
-  // Tier 2: Seimbang antara kecepatan & kecerdasan (penulisan, ringkasan, coding harian)
+  // Tier 2: Seimbang antara kecepatan & kecerdasan (penulisan, ekstraksi, audit errata)
   "tier-menengah": [
     { provider: "gemini", model: "gemini-3.5-flash-lite", maxContext: 1048576 },
     { provider: "cohere", model: "command-a-03-2025", maxContext: 256000 },
@@ -158,7 +158,7 @@ const TIER_MODELS = {
     { provider: "runcrate", model: "qwen/qwen3-32b", maxContext: 1048576 }
   ],
 
-  // Tier 3: Model flagship 70B-671B+, penalaran mendalam (reasoning), matematika & kode kompleks
+  // Tier 3: Model flagship 70B-671B+, penalaran mendalam (reasoning), matematika & sintesis pedagogis
   "tier-kompleks": [
     { provider: "gemini", model: "gemini-3.8-flash", maxContext: 1048576 },
     { provider: "nvidia_nim", model: "deepseek-ai/deepseek-r1", maxContext: 131072 },
@@ -207,7 +207,6 @@ function recordProviderHealth(providerName, model, ok, latencyMs, errorMsg = "")
       failCount: prev.failCount
     };
   } else {
-    // Tentukan durasi cooldown berdasarkan jenis error
     const lower = (errorMsg || "").toLowerCase();
     const isAuthOrQuotaDead =
       lower.includes("401") ||
@@ -216,7 +215,7 @@ function recordProviderHealth(providerName, model, ok, latencyMs, errorMsg = "")
       lower.includes("bind") ||
       lower.includes("invalid api") ||
       lower.includes("credits");
-    const cooldownMs = isAuthOrQuotaDead ? 60 * 60 * 1000 : 5 * 60 * 1000; // 1 jam jika auth/saldo, 5 menit jika rate limit/sementara
+    const cooldownMs = isAuthOrQuotaDead ? 60 * 60 * 1000 : 5 * 60 * 1000;
 
     PASSIVE_HEALTH[providerName] = {
       status: "COOLDOWN",
@@ -336,7 +335,6 @@ async function checkProviderViaModelsEndpoint(providerName, apiKey, env, timeout
     signal: AbortSignal.timeout(timeoutMs)
   });
 
-  // Jika provider tidak mendukung rute GET /models (404/405), tandai agar fallback ke micro-ping 5 token
   if (res.status === 404 || res.status === 405) {
     return { supported: false, ok: false, error: `HTTP ${res.status} (/models tidak tersedia)` };
   }
@@ -386,7 +384,6 @@ async function resolveDynamicModel(chatEndpoint, defaultModel, apiKey, timeoutMs
     const json = await res.json();
     const list = Array.isArray(json?.data) ? json.data : [];
     if (list.length > 0) {
-      // Saring agar hanya memilih model text/chat (bukan embedding, whisper, atau reranker)
       const chatModels = list.filter((m) => {
         const id = (m?.id || "").toLowerCase();
         return id &&
@@ -590,11 +587,15 @@ function getRepresentativeModelsPerProvider() {
   return list;
 }
 
-// Router Inti Multi-Provider (dipakai bersama oleh /v1/chat/completions & Webbel Dual-Architecture Engine)
-async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPatterns = []) {
-  let candidateList = shuffle(TIER_MODELS[requestedTier] || TIER_MODELS["tier-ringan"]);
+// Router Inti Multi-Provider (mendukung mode shuffle acak maupun priority fallback deterministik)
+async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPatterns = [], options = {}) {
+  const { priorityFallback = false } = options;
+  const baseTierList = TIER_MODELS[requestedTier] || TIER_MODELS["tier-ringan"];
+  let candidateList = priorityFallback ? [...baseTierList] : shuffle(baseTierList);
+
   if (requestedTier === "tier-vision") {
-    candidateList = [...candidateList, ...shuffle(TIER_MODELS["tier-vision-fallback"])];
+    const visionFb = TIER_MODELS["tier-vision-fallback"];
+    candidateList = [...candidateList, ...(priorityFallback ? [...visionFb] : shuffle(visionFb))];
   }
 
   if (forbiddenPatterns.length > 0) {
@@ -659,7 +660,7 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
         apiKey,
         env,
         upstreamPayload,
-        40000,
+        45000,
         false
       );
 
@@ -703,7 +704,7 @@ async function dispatchGatewayRequest(requestedTier, body, env, forbiddenPattern
 
 /* ============================================================================
    1. ADAPTER MULTI-TIER UNTUK WEBBEL DUAL-ARCHITECTURE ENGINE
-   (Menghubungkan Tier 1/2/3 langsung ke TIER_MODELS & 22 Provider di atas)
+   (Priority fallback stabil tanpa random shuffle agar kualitas Tier-3 terjaga)
    ============================================================================ */
 
 async function callTierLLM(tier, messages, env, options = {}) {
@@ -732,7 +733,8 @@ async function callTierLLM(tier, messages, env, options = {}) {
       response_format
     },
     env,
-    forbiddenPatterns
+    forbiddenPatterns,
+    { priorityFallback: true }
   );
 
   if (result.ok) {
@@ -762,7 +764,7 @@ async function callTierLLM(tier, messages, env, options = {}) {
 }
 
 /* ============================================================================
-   2. ORKESTRASI UTAMA PIPELINE 3-TIER WEBBEL DUAL-ARCHITECTURE
+   2. ORKESTRASI UTAMA PIPELINE 3-TIER WEBBEL DUAL-ARCHITECTURE v4.0
    ============================================================================ */
 
 async function orchestrateWebbelPipeline(body, env) {
@@ -780,22 +782,34 @@ async function orchestrateWebbelPipeline(body, env) {
     : (rawMaterial || userInstruction);
 
   // --------------------------------------------------------------------------
-  // FASE 1 (TIER 1): Klasifikasi Domain & Sumber + Two-Phase Syllabus/Chunk Expander
+  // FASE 1 (TIER 1): Klasifikasi Domain & Sumber + Arsitektur Blueprint Kontras
   // --------------------------------------------------------------------------
   const heuristic = detectDomainAndSourceHeuristic(combinedInput, hasUploadedDoc);
   const blueprint = await runTier1ClassificationAndExpansion(combinedInput, heuristic, env);
 
-  const { domain_mode, source_mode, subject, title, curriculum_alignment, learning_blueprint } = blueprint;
+  const {
+    domain_mode,
+    source_mode,
+    subject,
+    title,
+    curriculum_alignment,
+    numbering_style,
+    learning_targets,
+    macro_concept_map,
+    linear_learning_path,
+    learning_blueprint
+  } = blueprint;
 
   // --------------------------------------------------------------------------
-  // FASE 2 (TIER 2): Lossless Module Digestion, Errata Audit & Matrix Compiler
+  // FASE 2 (TIER 2): Lossless Digestion, Auditor Kritis Aktif & Binary Matrix
   // --------------------------------------------------------------------------
   let groundedDigest = {
     definitions: [],
     extracted_facts_and_rules: [],
     comparison_matrices: [],
     verbatim_anchors: [],
-    errata_audit_log: []
+    errata_audit_log: [],
+    source_edition_disclaimer: ""
   };
 
   if (source_mode === "module_grounded") {
@@ -806,10 +820,9 @@ async function orchestrateWebbelPipeline(body, env) {
   }
 
   // --------------------------------------------------------------------------
-  // FASE 3 (TIER 3): Deep Reasoning, Zero-Skip Solver, Causal-Chain & HOTS Quiz
-  // Dieksekusi paralel per batch 3 Atomic Learning Units agar bebas truncation
+  // FASE 3 (TIER 3): Deep Reasoning Paralel (Batch 2 Unit) + Penutup Khas Mode
   // --------------------------------------------------------------------------
-  const unitBatches = chunkArray(learning_blueprint, 3);
+  const unitBatches = chunkArray(learning_blueprint, 2);
   const [unitResults, enrichmentResult] = await Promise.all([
     Promise.all(
       unitBatches.map((batch, batchIdx) =>
@@ -821,20 +834,44 @@ async function orchestrateWebbelPipeline(body, env) {
 
   const mergedLearningUnits = unitResults.flat();
 
-  // Susun Master JSON Terpadu
+  const resolvedLinearPath =
+    linear_learning_path ||
+    enrichmentResult.linear_learning_path ||
+    learning_blueprint.map((u) => u.title).join(" → ");
+
+  const resolvedRecommendedPath =
+    Array.isArray(enrichmentResult.recommended_learning_path) && enrichmentResult.recommended_learning_path.length > 0
+      ? enrichmentResult.recommended_learning_path
+      : learning_blueprint.map((u, i) => `${i + 1}. ${u.title}`);
+
+  const sourceDisclaimer =
+    groundedDigest.source_edition_disclaimer ||
+    enrichmentResult.source_disclaimer ||
+    "";
+
+  // Susun Master JSON Terpadu v4.0
   const rawMasterPayload = {
     architecture_meta: {
+      engine_version: "4.0-dual-dna",
       domain_mode,
       source_mode,
       subject,
       title,
+      numbering_style: numbering_style || (domain_mode === "EXACT_SCIENCE" ? "numeric_exam" : "decimal"),
       curriculum_alignment: curriculum_alignment || ["Kurikulum Merdeka Fase E/F", "Subtes UTBK-SNBT"]
     },
     diagnostic_manifest: {
-      executive_summary: enrichmentResult.executive_summary,
+      executive_summary: enrichmentResult.executive_summary || "",
       prerequisites: enrichmentResult.prerequisites || [],
-      recommended_learning_path:
-        enrichmentResult.recommended_learning_path || learning_blueprint.map((u, i) => `${i + 1}. ${u.title}`),
+      learning_targets: domain_mode !== "EXACT_SCIENCE" ? (learning_targets || []) : [],
+      macro_concept_map: domain_mode !== "EXACT_SCIENCE" ? (macro_concept_map || []) : [],
+      linear_learning_path: domain_mode !== "NARRATIVE_DESCRIPTIVE" ? resolvedLinearPath : "",
+      recommended_learning_path: resolvedRecommendedPath,
+      triple_closing: domain_mode !== "EXACT_SCIENCE" ? (enrichmentResult.triple_closing || null) : null,
+      exam_memorization_table: domain_mode !== "EXACT_SCIENCE" ? (enrichmentResult.exam_memorization_table || null) : null,
+      common_mistakes_audit: domain_mode !== "NARRATIVE_DESCRIPTIVE" ? (enrichmentResult.common_mistakes_audit || []) : [],
+      formula_cheat_sheet_line: domain_mode !== "NARRATIVE_DESCRIPTIVE" ? (enrichmentResult.formula_cheat_sheet_line || null) : null,
+      source_disclaimer: sourceDisclaimer,
       errata_summary_alert: {
         has_source_errors: (groundedDigest.errata_audit_log || []).length > 0,
         total_corrections: (groundedDigest.errata_audit_log || []).length,
@@ -861,7 +898,7 @@ async function orchestrateWebbelPipeline(body, env) {
 }
 
 /* ============================================================================
-   3. TIER 1: HEURISTIK + KLASIFIKASI + EXPANDER + WEBBEL HOOK GENERATOR
+   3. TIER 1: HEURISTIK + KLASIFIKASI + EXPANDER (GAYA AI "X" vs GAYA AI "Y")
    ============================================================================ */
 
 function detectDomainAndSourceHeuristic(text, hasUploadedDoc) {
@@ -869,13 +906,13 @@ function detectDomainAndSourceHeuristic(text, hasUploadedDoc) {
 
   const exactSignals = (
     text.match(
-      /(\$\$|\$|\\frac|\\sqrt|\\int|\\sum|mol|stoikiometri|molaritas|pH|vektor|integral|turunan|limit|matriks|trigonometri|gravitasi|momentum|termodinamika|hukum newton|algoritma|kompleksitas|jurnal umum|neraca|elastisitas|peluang|statistika)/gi
+      /(\$\$|\$|\\frac|\\sqrt|\\int|\\sum|mol|stoikiometri|molaritas|molalitas|pH|vektor|integral|turunan|limit|matriks|trigonometri|gravitasi|momentum|termodinamika|hukum newton|algoritma|kompleksitas|jurnal umum|neraca|elastisitas|peluang|statistika|delta t|titik didih|titik beku|tekanan osmotik)/gi
     ) || []
   ).length;
 
   const narrativeSignals = (
     text.match(
-      /(sejarah|peristiwa|undang-undang|pasal|uud|konstitusi|sel|organel|mitosis|meiosis|ekosistem|evolusi|imunitas|geografi|litosfer|atmosfer|sosiologi|interaksi sosial|kebudayaan|sastra|puisi|majaz|hikayat|ekonomi makro|kebijakan fiskal|moneter)/gi
+      /(sejarah|peristiwa|undang-undang|pasal|uud|konstitusi|pancasila|hak asasi|sel|organel|mitosis|meiosis|ekosistem|evolusi|imunitas|genetika|kromosom|geografi|litosfer|atmosfer|sosiologi|interaksi sosial|kebudayaan|sastra|puisi|majas|hikayat|ekonomi makro|kebijakan fiskal|moneter)/gi
     ) || []
   ).length;
 
@@ -893,36 +930,69 @@ async function runTier1ClassificationAndExpansion(text, heuristic, env) {
   const previewText = text.slice(0, 12000);
 
   const systemPrompt = `Kamu adalah Tier-1 Pedagogical Orchestrator Webbel AI.
-Tugasmu:
-1. Klasifikasikan domain_mode secara akurat:
-  - "EXACT_SCIENCE" (Pola Claude): Matematika, Fisika, Kimia, Statistika, Algoritma/Informatika, Penalaran Kuantitatif, Akuntansi/Ekonomi Kuantitatif.
-  - "NARRATIVE_DESCRIPTIVE" (Pola ChatGPT): Biologi konseptual, Sejarah, PPKn/Hukum, Geografi, Sosiologi, Ekonomi Teori, Bahasa/Sastra.
-  - "HYBRID": Materi yang memadukan mekanisme naratif panjang dengan penurunan rumus/hitungan (misal Genetika Mendel kuantitatif, Termodinamika konseptual+hitungan, Makroekonomi).
-2. Pecah materi menjadi 6 hingga 10 Atomic Learning Units ("learning_blueprint") agar setiap sub-konsep dibahas tuntas tanpa pemangkasan dangkal.
-3. Untuk SETIAP unit, buat "webbel_narrative_hook" (analogi dunia nyata yang hangat & komunikatif khas maskot panda merah Webbel) agar materi bebas persona decay.
+Tugasmu mengklasifikasikan domain materi dan merancang struktur silabus 5–8 Atomic Learning Units ("learning_blueprint") dengan DUA ARSITEKTUR KONTRAS yang presisi:
+
+1. KLASIFIKASI "domain_mode":
+   - "EXACT_SCIENCE" (Arsitektur Diktat Padat Berorientasi Ujian — Gaya AI "Y"): Matematika, Fisika, Kimia, Statistika, Algoritma/Informatika, Penalaran Kuantitatif, Akuntansi/Ekonomi Kuantitatif.
+   - "NARRATIVE_DESCRIPTIVE" (Arsitektur Modul Buku Teks Digital Lengkap — Gaya AI "X"): Biologi Konseptual, PPKn/Hukum, Sejarah, Sosiologi, Geografi, Bahasa/Sastra, Ekonomi Teori.
+   - "HYBRID": Materi yang memadukan mekanisme naratif panjang dengan penurunan rumus/hitungan (misal Genetika Mendel kuantitatif, Termodinamika konseptual+hitungan, Laju Reaksi, Makroekonomi).
+
+2. ATURAN KHUSUS JIKA "domain_mode" === "NARRATIVE_DESCRIPTIVE" (GAYA AI "X"):
+   - PREREQUISITE-FIRST SCAFFOLDING: "UNIT-1" WAJIB membedah fondasi paling dasar, unit penyusun terkecil, atau definisi akar sebelum masuk ke mekanisme/kasus lanjutan (contoh: struktur gen & kromosom sebelum tautan & pindah silang; konsep dasar Pancasila & Weltanschauung sebelum studi kasus pelanggaran hak).
+   - PENOMORAN ADAPTIF:
+     * Untuk sains konseptual (Biologi, Geografi fisik): gunakan penomoran desimal pada judul unit ("1.1 ...", "1.2 ...", "2.1 ..."), set "numbering_style": "decimal".
+     * Untuk humaniora/sosial (PPKn, Sejarah, Sosiologi, Ekonomi Teori, Bahasa/Sastra): gunakan penomoran alfanumerik buku paket ("A. ...", "B. ...", "C. ..."), set "numbering_style": "alphanumeric".
+   - WAJIB isi "learning_targets" (3–5 poin kemampuan analitis yang harus dikuasai siswa, bukan sekadar hafalan).
+   - WAJIB isi "macro_concept_map" (peta fungsi tiap bab beserta alur hubungan kausal antar-bab).
+   - Kosongkan "linear_learning_path": "".
+
+3. ATURAN KHUSUS JIKA "domain_mode" === "EXACT_SCIENCE" (GAYA AI "Y"):
+   - ZERO-FLUFF & COMPRESSED PRASYARAT: DILARANG membuat bab teori panjang di awal. Padatkan seluruh prasyarat (satuan SI, faktor konversi, tetapan dasar) ke dalam "UNIT-1" sebagai referensi cepat.
+   - Pecah "UNIT-2" hingga unit terakhir langsung berdasarkan KELOMPOK RUMUS dan TIPE VARIASI SOAL UJIAN.
+   - WAJIB isi "linear_learning_path" satu baris berbasis panah (contoh: "Tata nama → Penyetaraan reaksi → Hukum dasar → Konsep mol → Pereaksi pembatas").
+   - Set "numbering_style": "numeric_exam", dan kosongkan "learning_targets": [] serta "macro_concept_map": [].
+
+4. ATURAN KHUSUS JIKA "domain_mode" === "HYBRID":
+   - Gabungkan fondasi konseptual di "UNIT-1", isi "learning_targets", "macro_concept_map", dan "linear_learning_path" secara proporsional.
+
+5. WEBBEL NARRATIVE HOOK:
+   - Untuk SETIAP unit, buat "webbel_narrative_hook" (analogi dunia nyata singkat khas maskot panda merah Webbel). Khusus EXACT_SCIENCE, buat 1 kalimat tajam & relevan dengan rumus/fenomena tanpa basa-basi.
 
 Kembalikan HANYA JSON valid dengan struktur:
 {
   "domain_mode": "EXACT_SCIENCE | NARRATIVE_DESCRIPTIVE | HYBRID",
   "subject": "Nama Mata Pelajaran",
   "title": "Judul Topik Utama",
+  "numbering_style": "decimal | alphanumeric | numeric_exam",
   "curriculum_alignment": ["KD / Capaian Pembelajaran Kurikulum Merdeka", "Topik UTBK-SNBT"],
+  "learning_targets": [
+    "Mampu menganalisis hubungan antara ... dan ..."
+  ],
+  "macro_concept_map": [
+    {
+      "chapter_ref": "1.1 / A",
+      "chapter_title": "Judul Bab",
+      "core_function": "Fungsi konseptual bab ini dalam kerangka besar materi",
+      "causal_link_to_next": "Menjadi dasar untuk memahami..."
+    }
+  ],
+  "linear_learning_path": "Tahap 1 → Tahap 2 → Tahap 3 → Tahap 4",
   "learning_blueprint": [
     {
       "unit_id": "UNIT-1",
       "chapter_index": 1,
-      "title": "Judul Sub-Bab / Atomic Learning Unit",
+      "title": "Judul Sub-Bab / Atomic Learning Unit sesuai penomoran adaptif",
       "focus_scope": "Rincian konsep/rumus/pasal/mekanisme yang wajib dibahas tuntas pada unit ini",
       "webbel_narrative_hook": {
         "analogy_title": "Judul Analogi Dunia Nyata",
-        "story_text": "2-3 kalimat pembuka analogis khas Webbel yang membumi dan menarik."
+        "story_text": "1-2 kalimat pembuka analogis khas Webbel."
       }
     }
   ]
 }`;
 
   const userPrompt = `Petunjuk Awal: domain_mode=${heuristic.domain_mode}, source_mode=${heuristic.source_mode}.
-Analisis materi berikut dan bangun Syllabus Blueprint 6–10 Atomic Learning Units:\n\n${previewText}`;
+Analisis materi berikut dan bangun Syllabus Blueprint 5–8 Atomic Learning Units:\n\n${previewText}`;
 
   const { content } = await callTierLLM(
     1,
@@ -931,21 +1001,29 @@ Analisis materi berikut dan bangun Syllabus Blueprint 6–10 Atomic Learning Uni
       { role: "user", content: userPrompt }
     ],
     env,
-    { temperature: 0.2, max_tokens: 3000, allowCloudflareEdgeFallback: true }
+    { temperature: 0.2, max_tokens: 3200, allowCloudflareEdgeFallback: true }
   );
 
   const parsed = safeParseJSON(content);
+  const resolvedDomain = ["EXACT_SCIENCE", "NARRATIVE_DESCRIPTIVE", "HYBRID"].includes(parsed.domain_mode)
+    ? parsed.domain_mode
+    : heuristic.domain_mode;
+
   return {
-    domain_mode: ["EXACT_SCIENCE", "NARRATIVE_DESCRIPTIVE", "HYBRID"].includes(parsed.domain_mode)
-      ? parsed.domain_mode
-      : heuristic.domain_mode,
+    domain_mode: resolvedDomain,
     source_mode: heuristic.source_mode,
     subject: parsed.subject || "Materi Belajar",
     title: parsed.title || "Eksplorasi Konsep Terstruktur",
+    numbering_style:
+      parsed.numbering_style ||
+      (resolvedDomain === "EXACT_SCIENCE" ? "numeric_exam" : "decimal"),
     curriculum_alignment: Array.isArray(parsed.curriculum_alignment) ? parsed.curriculum_alignment : [],
+    learning_targets: Array.isArray(parsed.learning_targets) ? parsed.learning_targets.slice(0, 5) : [],
+    macro_concept_map: Array.isArray(parsed.macro_concept_map) ? parsed.macro_concept_map : [],
+    linear_learning_path: typeof parsed.linear_learning_path === "string" ? parsed.linear_learning_path : "",
     learning_blueprint:
       Array.isArray(parsed.learning_blueprint) && parsed.learning_blueprint.length > 0
-        ? parsed.learning_blueprint.slice(0, 10)
+        ? parsed.learning_blueprint.slice(0, 8)
         : generateFallbackBlueprint(text)
   };
 }
@@ -976,36 +1054,49 @@ function semanticChunkDocument(text, domainMode) {
 }
 
 /* ============================================================================
-   4. TIER 2: LOSSLESS EXTRACTOR, MATRIX BUILDER & ERRATA AUDITOR
+   4. TIER 2: LOSSLESS EXTRACTOR, AUDITOR KRITIS AKTIF & BINARY MATRIX COMPILER
    ============================================================================ */
 
 async function runTier2GroundedExtractionAndAudit(chunks, blueprint, env) {
-  const isExact = blueprint.domain_mode === "EXACT_SCIENCE" || blueprint.domain_mode === "HYBRID";
+  const mode = blueprint.domain_mode;
+  const isExact = mode === "EXACT_SCIENCE" || mode === "HYBRID";
+  const isNarrative = mode === "NARRATIVE_DESCRIPTIVE" || mode === "HYBRID";
 
-  const systemPrompt = `Kamu adalah Tier-2 Source-Grounded Extractor, Matrix Builder & Mathematical Auditor.
+  const exactAuditRule = isExact
+    ? `2. AUDITOR KRITIS AKTIF (WAJIB UNTUK EKSAKTA/HYBRID):
+   - Hitung ulang secara independen SETIAP contoh soal, langkah substitusi, nilai tetapan ($Ar$, $Mr$, $K_b$, $K_f$, $R$), penyetaraan reaksi kimia, konversi satuan, dan kunci jawaban evaluasi di dalam dokumen sumber.
+   - Jika ditemukan salah hitung, salah ketik tetapan (misal $Ar$ Al tertulis 13 padahal seharusnya 27, salah volume gas STP, atau kunci opsi keliru), catat secara presisi ke dalam "errata_audit_log" lengkap dengan "source_location", "original_text", "corrected_text", dan "audit_reason" agar materi mendapat label [KOREKSI] dan tabel koreksi akhir.`
+    : "";
+
+  const narrativeLockRule = isNarrative
+    ? `3. VERBATIM ENTITY LOCK & OPPOSITION MATRIX (WAJIB UNTUK NARASI/HYBRID):
+   - Kunci nomor pasal UUD/UU (misal Pasal 28I bukan 281), tahun peristiwa, nama tokoh/enzim, dan data statistik ke dalam "verbatim_anchors".
+   - Ekstrak atau susun pasangan oposisi biner (contoh: cis vs trans, nonderogable vs derogable, simpati vs empati, ASIK vs Ranumkan) ke dalam "comparison_matrices" (JSON bersih tanpa tabel ASCII).
+   - Jika dokumen mencantumkan tahun terbit/edisi buku atau data survei lama, catat ke "source_edition_disclaimer" (1 kalimat transparan).`
+    : "";
+
+  const systemPrompt = `Kamu adalah Tier-2 Source-Grounded Extractor, Matrix Builder & Critical Mathematical Auditor.
 Tugasmu pada chunk dokumen sumber ini:
 1. LOSSLESS DIGESTION: Ekstrak seluruh definisi istilah kunci, tabel kation/anion, contoh soal, angka statistik, dasar hukum/pasal UUD/UU, dan kutipan tokoh secara utuh tanpa meringkas maknanya.
-2. ${
-    isExact
-      ? `AUTONOMOUS ERRATA AUDIT (WAJIB): Audit secara independen setiap rumus, penyetaraan reaksi kimia, nilai tetapan/massa atom relatif (Ar/Mr), dan kunci jawaban di dalam teks modul. Jika modul mengandung salah hitung/salah ketik (misal Ar Al tertulis 13 padahal seharusnya 27, atau salah volume gas STP), catat dalam "errata_audit_log" untuk ditandai [KOREKSI].`
-      : `VERBATIM ENTITY LOCK: Kunci nomor pasal undang-undang (misal Pasal 28I bukan 281), tahun peristiwa, nama tokoh/enzim, dan angka statistik ke dalam "verbatim_anchors".`
-  }
-3. COMPARISON MATRIX: Susun tabel perbandingan konseptual yang relevan ke format JSON bersih ("title", "headers", "rows"). DILARANG membuat tabel ASCII mentah.
+${exactAuditRule}
+${narrativeLockRule}
+4. FORMAT TABEL JSON BERSIH: Semua matriks perbandingan wajib berbentuk objek JSON ("title", "headers", "rows"). DILARANG membuat tabel ASCII mentah.
 
 Kembalikan HANYA JSON valid:
 {
   "definitions": [{ "term": "Istilah", "definition": "Definisi lengkap" }],
   "extracted_facts_and_rules": ["Fakta/aturan/contoh soal dari modul"],
-  "comparison_matrices": [{ "title": "Judul Tabel", "headers": ["Kolom 1", "Kolom 2"], "rows": [["...", "..."]] }],
-  "verbatim_anchors": [{ "type": "exact_regulation_or_fact", "reference": "Sumber/Pasal", "exact_content": "Isi kutipan eksak" }],
+  "comparison_matrices": [{ "title": "Judul Matriks Perbandingan", "headers": ["Aspek", "Kutub A", "Kutub B"], "rows": [["...", "...", "..."]] }],
+  "verbatim_anchors": [{ "type": "exact_regulation_or_fact", "reference": "Sumber/Pasal/Tetapan", "exact_content": "Isi kutipan eksak" }],
   "errata_audit_log": [
     {
-      "source_location": "Bagian/Halaman di modul",
+      "source_location": "Bagian/Nomor Soal/Halaman di modul",
       "original_text": "Teks atau hitungan keliru di modul",
       "corrected_text": "Hasil koreksi terverifikasi",
       "audit_reason": "Alasan matematis/ilmiah koreksi"
     }
-  ]
+  ],
+  "source_edition_disclaimer": "Catatan edisi/tahun data sumber jika tercantum di dokumen, atau string kosong"
 }`;
 
   const chunkResults = await Promise.all(
@@ -1016,11 +1107,11 @@ Kembalikan HANYA JSON valid:
           { role: "system", content: systemPrompt },
           {
             role: "user",
-            content: `TOPIK: ${blueprint.title} (${blueprint.subject})\nCHUNK ${idx + 1}/${chunks.length}:\n\n${chunk}`
+            content: `DOMAIN: ${mode}\nTOPIK: ${blueprint.title} (${blueprint.subject})\nCHUNK ${idx + 1}/${chunks.length}:\n\n${chunk}`
           }
         ],
         env,
-        { temperature: 0.1, max_tokens: 3500 }
+        { temperature: 0.1, max_tokens: 3800 }
       ).then((r) => safeParseJSON(r.content))
     )
   );
@@ -1030,6 +1121,7 @@ Kembalikan HANYA JSON valid:
   const matrices = [];
   const anchors = [];
   const errata = [];
+  const disclaimers = [];
 
   for (const res of chunkResults) {
     for (const d of res.definitions || []) {
@@ -1041,27 +1133,33 @@ Kembalikan HANYA JSON valid:
     if (Array.isArray(res.comparison_matrices)) matrices.push(...res.comparison_matrices);
     if (Array.isArray(res.verbatim_anchors)) anchors.push(...res.verbatim_anchors);
     if (Array.isArray(res.errata_audit_log)) errata.push(...res.errata_audit_log);
+    if (typeof res.source_edition_disclaimer === "string" && res.source_edition_disclaimer.trim()) {
+      disclaimers.push(res.source_edition_disclaimer.trim());
+    }
   }
 
   return {
-    definitions: Array.from(defMap.values()).slice(0, 16),
-    extracted_facts_and_rules: facts.slice(0, 40),
+    definitions: Array.from(defMap.values()).slice(0, 18),
+    extracted_facts_and_rules: facts.slice(0, 45),
     comparison_matrices: matrices,
     verbatim_anchors: anchors,
-    errata_audit_log: errata
+    errata_audit_log: errata,
+    source_edition_disclaimer: disclaimers[0] || ""
   };
 }
 
 async function runTier2OpenEndedMatrixAndGlossary(blueprint, env) {
+  const isNarrative = blueprint.domain_mode === "NARRATIVE_DESCRIPTIVE" || blueprint.domain_mode === "HYBRID";
   const systemPrompt = `Kamu adalah Tier-2 Curriculum Glossary & Comparison Matrix Compiler.
-Susun glosarium istilah kunci, tabel perbandingan konseptual (JSON bersih tanpa ASCII table), dan jangkar fakta/regulasi/tetapan baku untuk topik berikut.
+Susun glosarium istilah kunci, tabel perbandingan konseptual (JSON bersih tanpa ASCII table${isNarrative ? ", prioritaskan pasangan oposisi biner seperti cis vs trans, nonderogable vs derogable, dsb." : ""}), dan jangkar fakta/regulasi/tetapan baku kurikulum Indonesia & UTBK-SNBT untuk topik berikut.
 Kembalikan HANYA JSON valid:
 {
   "definitions": [{ "term": "Istilah Kunci", "definition": "Definisi lugas & akurat" }],
   "extracted_facts_and_rules": ["Aturan/tetapan/fakta kunci kurikulum & UTBK"],
   "comparison_matrices": [{ "title": "Judul Matriks Perbandingan", "headers": ["Parameter", "Konsep A", "Konsep B"], "rows": [["...", "...", "..."]] }],
   "verbatim_anchors": [{ "type": "exact_regulation_or_fact", "reference": "Sumber/Tetapan/Pasal", "exact_content": "Isi terverifikasi" }],
-  "errata_audit_log": []
+  "errata_audit_log": [],
+  "source_edition_disclaimer": ""
 }`;
 
   const { content } = await callTierLLM(
@@ -1071,7 +1169,7 @@ Kembalikan HANYA JSON valid:
       { role: "user", content: JSON.stringify(blueprint) }
     ],
     env,
-    { temperature: 0.15, max_tokens: 3000 }
+    { temperature: 0.15, max_tokens: 3200 }
   );
 
   const parsed = safeParseJSON(content);
@@ -1080,59 +1178,50 @@ Kembalikan HANYA JSON valid:
     extracted_facts_and_rules: parsed.extracted_facts_and_rules || [],
     comparison_matrices: parsed.comparison_matrices || [],
     verbatim_anchors: parsed.verbatim_anchors || [],
-    errata_audit_log: []
+    errata_audit_log: [],
+    source_edition_disclaimer: ""
   };
 }
 
 /* ============================================================================
-   5. TIER 3: DEEP REASONING SYNTHESIZER (POLA CLAUDE & POLA CHATGPT) + HOTS QUIZ
+   5. TIER 3: DEEP REASONING SYNTHESIZER (DUA SYSTEM PROMPT TERPISAH: AI "X" vs AI "Y")
    ============================================================================ */
 
-async function runTier3UnitSynthesizer(unitBatch, batchIdx, blueprint, groundedDigest, env) {
-  const mode = blueprint.domain_mode;
-  const includeExact = mode === "EXACT_SCIENCE" || mode === "HYBRID";
-  const includeNarrative = mode === "NARRATIVE_DESCRIPTIVE" || mode === "HYBRID";
+function buildNarrativeSystemPrompt() {
+  return `Kamu adalah Tier-3 Principal Pedagogical Textbook Architect (DNA AI "X" — Arsitektur Modul Buku Teks Digital Lengkap) untuk Webbel AI.
+Tugasmu menyusun konten mendalam untuk setiap Atomic Learning Unit yang diberikan.
 
-  const exactInstructions = includeExact
-    ? `
-ATURAN WAJIB ARSITEKTUR EKSAKTA (POLA CLAUDE):
-1. Siklus Rule-Example-MicroNote:
-  - "concept_explanation": Penjelasan mendalam terstruktur (Markdown + LaTeX baku dengan delimiter $...$ dan $$...$$). Jika terkait koreksi modul pada errata_audit_log, sisipkan badge **[KOREKSI]**.
-  - "micronote_callout": Penjelasan kritis *mengapa* aturan tersebut berlaku (misal mengapa H & O disetarakan paling akhir, atau makna indeks di luar tanda kurung).
-2. Zero-Skip Step-by-Step Solver ("zero_skip_worked_examples"):
-  - WAJIB menjabarkan seluruh langkah aljabar dan substitusi baris demi baris secara eksplisit tanpa melompati langkah menengah.
-  - Sertakan "mbs_table" (Tabel Mula-mula, Bereaksi, Sisa atau tabel variabel terstruktur) dalam JSON bersih.
-3. Cognitive Trap Taxonomy (Trap-to-Case Pairing Rule):
-  - Setiap item di "cognitive_traps" WAJIB memasangkan titik buta siswa ("why_students_fail" + "resolution_rule") dengan satu studi kasus mini lengkap beserta penyelesaian hitungan/reaksi ion bersihnya di "mini_case_example".`
-    : "";
+ATURAN WAJIB ARSITEKTUR NARRATIVE_DESCRIPTIVE (DNA AI "X"):
+1. ALUR & JEMBATAN KOGNITIF:
+   - Buka "concept_explanation" dengan *Meta-Framing* singkat (1–2 kalimat cakupan & tujuan unit ini), BUKAN definisi kering langsung di kalimat pertama.
+   - Sisipkan kalimat jembatan eksplisit di setiap pergantian sub-topik (misal: *"Sebelum mempelajari X, kita perlu memahami..."*, *"Sekarang kita bahas bagaimana proses..."*, *"Bagian ini merupakan kelanjutan dari..."*).
 
-  const narrativeInstructions = includeNarrative
-    ? `
-ATURAN WAJIB ARSITEKTUR NARASI / DESKRIPTIF (POLA CHATGPT):
-1. Causal-Chain & Anchor Rule ("deep_mechanisms"):
-  - DILARANG melakukan name-dropping istilah lanjut tanpa urutan kausal eksplisit.
-  - Setiap item di "causal_steps" WAJIB mengikuti format berurutan:
-     "1. Pemicu: ...", "2. Aktor/Enzim/Pasal: ...", "3. Mekanisme: ...", "4. Dampak: ...".
-2. Verbatim Source Anchors ("verbatim_source_anchors"):
-- Kunci kutipan pasal undang-undang, pernyataan tokoh, atau angka statistik eksak agar bebas distorsi.
-3. Structured Comparison Matrix ("comparison_matrix"):
-- Sertakan matriks perbandingan bersih jika unit membandingkan dua atau lebih konsep/mekanisme.`
-    : "";
+2. MIKRO-TEMPLAT DEDUKTIF 4 LANGKAH (WAJIB DI SETIAP SUB-KONSEP):
+   - **Langkah 1 — Definisi Formal:** 1–2 kalimat deklaratif yang mengunci arti istilah secara presisi.
+   - **Langkah 2 — Bedah Komponen / Mekanisme / Syarat:** Daftar terstruktur atau urutan kausal eksplisit. Jika unit membahas proses/mekanisme kausal, isi juga field "deep_mechanisms" dengan format berurutan:
+     \`"1. Pemicu: ..."\`, \`"2. Aktor/Enzim/Pasal: ..."\`, \`"3. Mekanisme: ..."\`, \`"4. Dampak: ..."\`.
+   - **Langkah 3 — Penjangkaran Konkret:** Wajib diawali kata eksplisit \`Contoh:\` atau \`Misalkan:\`.
+   - **Langkah 4 — Pagar Batas (Boundary Warning):** Cegah miskonsepsi ujian dengan kalimat diawali label bold seperti \`**Perbedaan penting:**\`, \`**Hal yang wajib diingat:**\`, atau \`**Jebakan ujian:**\`.
 
-  const systemPrompt = `Kamu adalah Tier-3 Principal EdTech Pedagogical Architect untuk Webbel AI.
-Bangun konten mendalam untuk batch Atomic Learning Units yang diberikan.
-${exactInstructions}
-${narrativeInstructions}
+3. PACING, CHUNKING & RITME SOKRATIK:
+   - **Paragraf Mikro:** Maksimal 1–2 kalimat pendek (15–30 kata) per paragraf. Pisahkan setiap gagasan dengan baris baru (\`\\n\\n\`). DILARANG KERAS membuat blok paragraf panjang (*wall of text*).
+   - **Hair-Trigger List Splitting:** Jika sebuah kalimat memuat 3 unsur atau lebih (meski hanya 1–2 kata per unsur), wajib pecah menjadi *bullet points* vertikal.
+   - **Socratic Micro-Cadence:** Sisipkan ritme \`Pernyataan → Pertanyaan retoris singkat ("Mengapa bisa demikian?" / "Mengapa hal ini penting?") → Jawaban kausal ("Karena...")\` untuk menjaga alur berpikir siswa.
+   - **Contrastive Pairing & Penempatan Tabel:** Jelaskan konsep kompleks dengan menyandingkan dua kutub berlawanan. Tempatkan tabel perbandingan kontras atau tabel hafalan ujian di field "comparison_matrix" (yang akan dirender di **akhir sub-unit**).
 
-ATURAN MINIGAME SUB-BAB (WAJIB UNTUK SETIAP UNIT):
-Pilih 1 dari 7 tipe minigame yang paling pas dengan konten unit:
-- "tap_match": { "pairs": [{ "left": "...", "right": "..." }] } (3-4 pasang)
-- "true_false_blitz": { "statements": [{ "statement": "...", "is_true": true, "explanation": "..." }] } (3 pernyataan)
-- "order_sequence": { "instruction": "...", "items": ["Langkah 1", "Langkah 2", "Langkah 3", "Langkah 4"] }
-- "fill_blank": { "sentence_template": "Kalimat dengan {{blank}} di bagian kunci", "answer": "...", "distractors": ["...", "..."] }
-- "spot_error": { "faulty_statement": "...", "error_part": "...", "correction": "...", "reason": "..." }
-- "scenario_choice": { "scenario": "...", "question": "...", "options": ["A", "B", "C", "D"], "correct_index": 0, "rationale": "..." }
-- "quick_calc": { "prompt": "...", "formula_hint": "...", "correct_value": "...", "unit": "...", "options": ["...", "...", "...", "..."] }
+4. PENUTUP UNIT (WAJIB):
+   - Wajib isi field "unit_core_anchor" berisi 1–2 kalimat jangkar padat berlabel \`**Inti Bab [Nomor]: ...**\`.
+   - Kosongkan "zero_skip_worked_examples": [] dan "mid_chapter_tables": [] (kecuali ada data tabel kecil pendukung).
+
+5. ATURAN MINIGAME SUB-BAB (WAJIB UNTUK SETIAP UNIT):
+   Pilih 1 dari 7 tipe minigame yang paling pas dengan konten unit:
+   - "tap_match": { "pairs": [{ "left": "...", "right": "..." }] } (3-4 pasang)
+   - "true_false_blitz": { "statements": [{ "statement": "...", "is_true": true, "explanation": "..." }] } (3 pernyataan)
+   - "order_sequence": { "instruction": "...", "items": ["Langkah 1", "Langkah 2", "Langkah 3", "Langkah 4"] }
+   - "fill_blank": { "sentence_template": "Kalimat dengan {{blank}} di bagian kunci", "answer": "...", "distractors": ["...", "..."] }
+   - "spot_error": { "faulty_statement": "...", "error_part": "...", "correction": "...", "reason": "..." }
+   - "scenario_choice": { "scenario": "...", "question": "...", "options": ["A", "B", "C", "D"], "correct_index": 0, "rationale": "..." }
+   - "quick_calc": { "prompt": "...", "formula_hint": "...", "correct_value": "...", "unit": "...", "options": ["...", "...", "...", "..."] }
 
 Kembalikan HANYA JSON valid dengan struktur:
 {
@@ -1143,39 +1232,27 @@ Kembalikan HANYA JSON valid dengan struktur:
       "title": "Judul Sub-Bab",
       "webbel_narrative_hook": {
         "analogy_title": "Judul Analogi",
-        "story_text": "Narasi pembuka khas Webbel"
+        "story_text": "Narasi pembuka analogis khas Webbel"
       },
-      "concept_explanation": "Penjelasan konsep utuh (Markdown + LaTeX $...$ / $$...$$)",
-      "micronote_callout": "Catatan mikro *mengapa* aturan/mekanisme ini bekerja demikian",
-      "zero_skip_worked_examples": [
-        {
-          "problem_statement": "Soal lengkap",
-          "step_by_step_derivation": [
-            "Langkah 1: ...",
-            "Langkah 2: ...",
-            "Langkah 3: ..."
-          ],
-          "mbs_table": {
-            "headers": ["Spesi / Variabel", "Mula-mula", "Bereaksi", "Sisa"],
-            "rows": [["...", "...", "...", "..."]]
-          },
-          "final_answer": "Jawaban akhir beserta satuan"
-        }
-      ],
+      "concept_explanation": "Penjelasan berstruktur Mikro-Templat Deduktif 4 Langkah + Paragraf Mikro + Ritme Sokratik (Markdown + KaTeX bila perlu)",
+      "micronote_callout": "Catatan batas konseptual atau pembeda istilah yang sering tertukar",
+      "unit_core_anchor": "**Inti Bab 1:** Ringkasan 1-2 kalimat jangkar padat penutup bab.",
+      "zero_skip_worked_examples": [],
+      "mid_chapter_tables": [],
       "cognitive_traps": [
         {
-          "trap_title": "Nama Jebakan Kognitif",
-          "why_students_fail": "Kesalahan logika/aljabar yang sering terjadi",
-          "resolution_rule": "Aturan anti-jebakan",
+          "trap_title": "Nama Miskonsepsi / Jebakan Ujian",
+          "why_students_fail": "Alasan siswa sering terkecoh",
+          "resolution_rule": "Aturan pembeda tegas",
           "mini_case_example": {
-            "case_prompt": "Studi kasus mini",
-            "case_solution": "Penyelesaian langkah demi langkah"
+            "case_prompt": "Studi kasus konseptual singkat",
+            "case_solution": "Analisis tepat berdasarkan aturan"
           }
         }
       ],
       "deep_mechanisms": [
         {
-          "mechanism_title": "Judul Mekanisme / Rantai Kausal",
+          "mechanism_title": "Judul Rantai Kausal / Mekanisme",
           "causal_steps": [
             "1. Pemicu: ...",
             "2. Aktor/Enzim/Pasal: ...",
@@ -1185,11 +1262,11 @@ Kembalikan HANYA JSON valid dengan struktur:
         }
       ],
       "verbatim_source_anchors": [
-        { "reference": "Sumber/Pasal/Tetapan", "exact_content": "Kutipan eksak" }
+        { "reference": "Sumber/Pasal/Tokoh", "exact_content": "Kutipan eksak" }
       ],
       "comparison_matrix": {
-        "title": "Tabel Perbandingan",
-        "headers": ["Aspek", "Item A", "Item B"],
+        "title": "Matriks Perbandingan Kontras",
+        "headers": ["Aspek Pembanding", "Kutub A", "Kutub B"],
         "rows": [["...", "...", "..."]]
       },
       "subbab_minigame": {
@@ -1200,6 +1277,141 @@ Kembalikan HANYA JSON valid dengan struktur:
     }
   ]
 }`;
+}
+
+function buildExactSystemPrompt() {
+  return `Kamu adalah Tier-3 Principal Exam-Oriented Quantitative Architect (DNA AI "Y" — Arsitektur Diktat Padat Berorientasi Ujian) untuk Webbel AI.
+Tugasmu menyusun konten presisi tinggi untuk setiap Atomic Learning Unit yang diberikan.
+
+ATURAN WAJIB ARSITEKTUR EXACT_SCIENCE (DNA AI "Y"):
+1. ZERO-FLUFF & FORMULA-FIRST:
+   - DILARANG KERAS menulis narasi motivasi, pengantar panjang, atau basa-basi pedagogis.
+   - Langsung masuk ke: **Definisi 1 kalimat / Rumus Utama → Keterangan Variabel & Syarat Batas → Contoh Soal Berkerangka**.
+   - Gunakan notasi rumus standar kurikulum SMA Indonesia / UTBK-SNBT (misal $v_0, v_t, s, E_k, E_p$, $[H^+]$, $[OH^-]$, $\\Delta T_b$, $\\Delta T_f$, $\\pi$) dalam KaTeX bersih (\`$...$\` dan \`$$...$$\`).
+   - Jika bagian tertentu memperbaiki kekeliruan dari "errata_audit_log", sisipkan badge \`**[KOREKSI]**\`.
+
+2. PACING & HORIZONTAL PACKING:
+   - **Nol Retorika Sokratik:** DILARANG KERAS memakai pertanyaan pancingan seperti *"Mengapa demikian?"* atau *"Tahukah kamu?"*. Setiap kalimat harus langsung memuat hukum, variabel, arah perubahan, atau langkah hitung.
+   - **Horizontal Packing:** Padatkan 2–3 informasi terkait dalam satu baris *bullet* menggunakan titik koma (\`;\`) atau tanda panah (\`→\`) alih-alih memecah satu kata per baris.
+   - **Bolding Speed-Scanning:** Gunakan cetak tebal **hanya** pada 4 hal: (1) istilah baru, (2) arah perubahan variabel (\`**semakin tinggi**\`, \`**semakin rendah**\`), (3) syarat batas (\`**tidak bergantung suhu**\`, \`**selalu lewat mol**\`), dan (4) hasil angka akhir contoh soal.
+
+3. AKSIOMA, TABEL TENGAH-BAB & CONTOH SOAL BERKERANGKA:
+   - Isolasi bunyi hukum dasar atau syarat berlakunya rumus menggunakan sintaks *blockquote* (\`> Catatan: ...\`).
+   - Sisipkan tabel referensi padat di field "mid_chapter_tables" (untuk dirender langsung di tengah penjelasan) guna merangkum tetapan, daftar ion, jembatan konversi, atau hukum dasar.
+   - **Contoh Soal Berkerangka (Skeletal Worked Examples):** Pada "zero_skip_worked_examples", pangkas pembahasan soal menjadi **3–5 baris langkah matematis langsung** tanpa narasi bertele-tele di sela baris. Hanya isi "mbs_table" (Mula-mula–Bereaksi–Sisa) jika topiknya memang stoikiometri atau kesetimbangan reaksi; untuk topik lain set \`"mbs_table": null\`.
+   - Pada "unit_core_anchor", tulis 1 baris kompresi rumus/aturan inti berlabel \`**Inti Bab [Nomor]: ...**\`.
+
+4. ATURAN MINIGAME SUB-BAB (WAJIB UNTUK SETIAP UNIT):
+   Pilih 1 dari 7 tipe minigame yang paling pas (utamakan "quick_calc", "spot_error", "order_sequence", "fill_blank", atau "true_false_blitz"):
+   - "tap_match": { "pairs": [{ "left": "...", "right": "..." }] } (3-4 pasang)
+   - "true_false_blitz": { "statements": [{ "statement": "...", "is_true": true, "explanation": "..." }] } (3 pernyataan)
+   - "order_sequence": { "instruction": "...", "items": ["Langkah 1", "Langkah 2", "Langkah 3", "Langkah 4"] }
+   - "fill_blank": { "sentence_template": "Kalimat dengan {{blank}} di bagian kunci", "answer": "...", "distractors": ["...", "..."] }
+   - "spot_error": { "faulty_statement": "...", "error_part": "...", "correction": "...", "reason": "..." }
+   - "scenario_choice": { "scenario": "...", "question": "...", "options": ["A", "B", "C", "D"], "correct_index": 0, "rationale": "..." }
+   - "quick_calc": { "prompt": "...", "formula_hint": "...", "correct_value": "...", "unit": "...", "options": ["...", "...", "...", "..."] }
+
+Kembalikan HANYA JSON valid dengan struktur:
+{
+  "units": [
+    {
+      "unit_id": "UNIT-1",
+      "chapter_index": 1,
+      "title": "Judul Sub-Bab",
+      "webbel_narrative_hook": {
+        "analogy_title": "Kait Konsep Cepat",
+        "story_text": "1 kalimat tajam menghubungkan rumus dengan fenomena."
+      },
+      "concept_explanation": "Definisi 1 kalimat + Rumus KaTeX + Horizontal Packing bullets + > Catatan: aksioma/syarat batas",
+      "micronote_callout": "Syarat batas kritis / aturan konversi satuan wajib",
+      "unit_core_anchor": "**Inti Bab 1:** Rumus/aturan inti dalam 1 baris padat.",
+      "mid_chapter_tables": [
+        {
+          "title": "Tabel Referensi Tetapan / Konversi",
+          "headers": ["Parameter", "Rumus / Nilai", "Syarat / Satuan"],
+          "rows": [["...", "...", "..."]]
+        }
+      ],
+      "zero_skip_worked_examples": [
+        {
+          "problem_statement": "Soal hitungan ringkas & jelas",
+          "step_by_step_derivation": [
+            "Diketahui: ...",
+            "Substitusi: ...",
+            "Hasil: **...**"
+          ],
+          "mbs_table": null,
+          "final_answer": "**Nilai + Satuan**"
+        }
+      ],
+      "cognitive_traps": [
+        {
+          "trap_title": "Jebakan Hitungan / Satuan",
+          "why_students_fail": "Kesalahan teknis spesifik",
+          "resolution_rule": "Aturan pencegahan langsung",
+          "mini_case_example": {
+            "case_prompt": "Kasus uji cepat",
+            "case_solution": "Langkah hitung singkat → **Hasil**"
+          }
+        }
+      ],
+      "deep_mechanisms": [],
+      "verbatim_source_anchors": [],
+      "comparison_matrix": null,
+      "subbab_minigame": {
+        "type": "quick_calc | spot_error | order_sequence | fill_blank | true_false_blitz | tap_match | scenario_choice",
+        "title": "Judul Tantangan Cepat Sub-Bab",
+        "payload": {}
+      }
+    }
+  ]
+}`;
+}
+
+function buildHybridSystemPrompt() {
+  return `Kamu adalah Tier-3 Principal Hybrid Pedagogical Architect (Gabungan DNA AI "X" Narasi Terstruktur + DNA AI "Y" Diktat Eksakta) untuk Webbel AI.
+Tugasmu menyusun konten mendalam untuk setiap Atomic Learning Unit yang memadukan mekanisme konseptual dengan penurunan rumus/hitungan:
+
+ATURAN WAJIB HYBRID:
+1. BAGIAN KONSEPTUAL & MEKANISME (DNA AI "X"):
+   - Gunakan paragraf mikro (maksimal 1–2 kalimat per paragraf), kalimat jembatan antar sub-topik, *Hair-Trigger List Splitting* untuk >= 3 unsur, dan urutan kausal eksplisit di "deep_mechanisms" (\`1. Pemicu\`, \`2. Aktor/Enzim\`, \`3. Mekanisme\`, \`4. Dampak\`).
+   - Akhiri setiap unit dengan "unit_core_anchor" (\`**Inti Bab [Nomor]: ...**\`).
+2. BAGIAN KUANTITATIF & RUMUS (DNA AI "Y"):
+   - Gunakan notasi KaTeX baku (\`$...$\` dan \`$$...$$\`), blok aksioma (\`> Catatan: ...\`), tabel referensi tengah-bab di "mid_chapter_tables", dan contoh soal berkerangka 3–5 baris matematis langsung di "zero_skip_worked_examples" (sertakan "mbs_table" hanya jika stoikiometri/kesetimbangan).
+   - Sisipkan badge \`**[KOREKSI]**\` jika memperbaiki kesalahan pada "errata_audit_log".
+3. MINIGAME SUB-BAB: Sertakan 1 dari 7 tipe minigame valid pada "subbab_minigame".
+
+Kembalikan HANYA JSON valid dengan struktur lengkap:
+{
+  "units": [
+    {
+      "unit_id": "UNIT-1",
+      "chapter_index": 1,
+      "title": "Judul Sub-Bab",
+      "webbel_narrative_hook": { "analogy_title": "Judul Analogi", "story_text": "1-2 kalimat pembuka khas Webbel" },
+      "concept_explanation": "Penjelasan terstruktur (Markdown + KaTeX)",
+      "micronote_callout": "Catatan kritis mekanisme & syarat batas rumus",
+      "unit_core_anchor": "**Inti Bab 1:** ...",
+      "mid_chapter_tables": [{ "title": "...", "headers": ["..."], "rows": [["..."]] }],
+      "zero_skip_worked_examples": [{ "problem_statement": "...", "step_by_step_derivation": ["..."], "mbs_table": null, "final_answer": "**...**" }],
+      "cognitive_traps": [{ "trap_title": "...", "why_students_fail": "...", "resolution_rule": "...", "mini_case_example": { "case_prompt": "...", "case_solution": "..." } }],
+      "deep_mechanisms": [{ "mechanism_title": "...", "causal_steps": ["1. Pemicu: ...", "2. Aktor/Enzim/Pasal: ...", "3. Mekanisme: ...", "4. Dampak: ..."] }],
+      "verbatim_source_anchors": [{ "reference": "...", "exact_content": "..." }],
+      "comparison_matrix": { "title": "...", "headers": ["..."], "rows": [["..."]] },
+      "subbab_minigame": { "type": "scenario_choice", "title": "...", "payload": {} }
+    }
+  ]
+}`;
+}
+
+async function runTier3UnitSynthesizer(unitBatch, batchIdx, blueprint, groundedDigest, env) {
+  const mode = blueprint.domain_mode;
+  let systemPrompt = buildNarrativeSystemPrompt();
+  if (mode === "EXACT_SCIENCE") {
+    systemPrompt = buildExactSystemPrompt();
+  } else if (mode === "HYBRID") {
+    systemPrompt = buildHybridSystemPrompt();
+  }
 
   const userPayload = {
     domain_mode: mode,
@@ -1207,7 +1419,7 @@ Kembalikan HANYA JSON valid dengan struktur:
     title: blueprint.title,
     batch_index: batchIdx + 1,
     units_to_generate: unitBatch,
-    grounded_facts_and_rules: groundedDigest.extracted_facts_and_rules.slice(0, 20),
+    grounded_facts_and_rules: groundedDigest.extracted_facts_and_rules.slice(0, 22),
     errata_audit_log: groundedDigest.errata_audit_log,
     verbatim_anchors: groundedDigest.verbatim_anchors
   };
@@ -1219,7 +1431,7 @@ Kembalikan HANYA JSON valid dengan struktur:
       { role: "user", content: JSON.stringify(userPayload) }
     ],
     env,
-    { temperature: 0.25, max_tokens: 7500 }
+    { temperature: 0.2, max_tokens: 8000 }
   );
 
   const parsed = safeParseJSON(content);
@@ -1227,28 +1439,71 @@ Kembalikan HANYA JSON valid dengan struktur:
 }
 
 async function runTier3EnrichmentAndHotsQuiz(blueprint, groundedDigest, quizCount, env) {
-  const isExact = blueprint.domain_mode === "EXACT_SCIENCE" || blueprint.domain_mode === "HYBRID";
+  const mode = blueprint.domain_mode;
+  const isExact = mode === "EXACT_SCIENCE" || mode === "HYBRID";
+  const isNarrative = mode === "NARRATIVE_DESCRIPTIVE" || mode === "HYBRID";
+
+  const closingInstructions = `
+KOMPONEN PENUTUP DIAGNOSTIK KHAS ARSITEKTUR:
+${
+  isNarrative
+    ? `- WAJIB isi "triple_closing" (Triple-Layered Closing DNA AI "X"):
+  1. "core_pillars": Array 3–4 pilar gagasan utama bernomor ("1. ...", "2. ...", "3. ...").
+  2. "study_methodology": 1 paragraf saran strategi cara memetakan/menguasai konsep ini (bukan mengulang isi materi).
+  3. "next_step_hook": 1 kalimat ajakan spesifik menguji analisis pada tab Kuis HOTS.
+- WAJIB isi "exam_memorization_table": Objek tabel kamus kilat { "title": "Kamus Kilat Menjelang Ujian", "headers": ["Istilah", "Kata kunci yang harus diingat"], "rows": [["...", "..."]] } berisi 5–8 istilah kunci.`
+    : `- Set "triple_closing": null dan "exam_memorization_table": null.`
+}
+${
+  isExact
+    ? `- WAJIB isi "common_mistakes_audit" (Diagnostic & Remedial Closing DNA AI "Y"): Array bernomor berisi 6–8 kesalahan teknis klasik yang sering dilakukan siswa saat ujian (misal lupa faktor van't Hoff $i$, suhu belum Kelvin, tertukar $M$ dan $m$, salah indeks dalam kurung, lupa konversi satuan).
+- WAJIB isi "formula_cheat_sheet_line": Objek { "formulas_compact": "Kompresi seluruh rumus inti dalam satu blok ringkas KaTeX", "strategy_chain": "Strategi soal: alur langkah cepat menentukan rumus yang dipakai" }.`
+    : `- Set "common_mistakes_audit": [] dan "formula_cheat_sheet_line": null.`
+}`;
 
   const systemPrompt = `Kamu adalah Tier-3 UTBK-SNBT Assessment & Pedagogical Enrichment Architect untuk Webbel AI.
 Tugasmu menyusun komponen pendukung ruang belajar serta ${quizCount} soal latihan HOTS (level kognitif C4–C6) berstandar UTBK-SNBT.
 
 ATURAN WAJIB:
-1. "executive_summary": Ringkasan eksekutif 2-3 paragraf padat yang memetakan benang merah seluruh sub-bab.
+1. "executive_summary": Ringkasan eksekutif 2 paragraf padat yang memetakan benang merah seluruh sub-bab.
 2. ${
     isExact
       ? `"formulas": Kumpulan rumus hero utama dalam LaTeX bersih beserta daftar variabel & satuan SI.`
       : `"formulas": Kosongkan array [] karena topik bersifat narasi/deskriptif.`
   }
-3. "w_tips": 4-6 strategi cepat (W-Tips: jembatan keledai, pola eliminasi opsi UTBK, atau shortcut hitungan).
-4. "visual_steps": 4-6 tahapan alur proses/konsep untuk dirender pada kanvas interaktif (#tab-animasi).
-5. "videos": 3-4 rekomendasi kata kunci pencarian video pembelajaran berkualitas (Edu-Creator Indonesia seperti Pahamify, Zenius, Kok Bisa, Wardaya College, atau RuangGuru) dengan URL pencarian YouTube valid (\`https://www.youtube.com/results?search_query=...\`) agar tidak menghasilkan broken video ID.
+3. "w_tips": 4–6 strategi cepat (W-Tips: jembatan keledai, pola eliminasi opsi UTBK, atau shortcut hitungan).
+4. "visual_steps": 4–6 tahapan alur proses/konsep untuk dirender pada kanvas interaktif (#tab-animasi).
+5. "videos": 3–4 rekomendasi kata kunci pencarian video pembelajaran berkualitas (Edu-Creator Indonesia seperti Pahamify, Zenius, Kok Bisa, Wardaya College, atau RuangGuru) dengan URL pencarian YouTube valid (\`https://www.youtube.com/results?search_query=...\`).
 6. "quizzes": TEPAT ${quizCount} soal HOTS C4–C6 dengan 5 opsi (A–E). Setiap soal WAJIB memiliki "misconception_map" yang menjelaskan mengapa setiap opsi pengecoh salah secara konseptual!
+${closingInstructions}
 
 Kembalikan HANYA JSON valid:
 {
   "executive_summary": "...",
-  "prerequisites": ["Prasyarat konsep 1", "Prasyarat konsep 2"],
+  "prerequisites": ["Prasyarat 1", "Prasyarat 2"],
   "recommended_learning_path": ["1. ...", "2. ..."],
+  "triple_closing": {
+    "core_pillars": ["1. ...", "2. ...", "3. ..."],
+    "study_methodology": "...",
+    "next_step_hook": "..."
+  },
+  "exam_memorization_table": {
+    "title": "Kamus Kilat Menjelang Ujian",
+    "headers": ["Istilah", "Kata kunci yang harus diingat"],
+    "rows": [["...", "..."]]
+  },
+  "common_mistakes_audit": [
+    "1. ...",
+    "2. ...",
+    "3. ...",
+    "4. ...",
+    "5. ...",
+    "6. ..."
+  ],
+  "formula_cheat_sheet_line": {
+    "formulas_compact": "...",
+    "strategy_chain": "Strategi soal: ..."
+  },
   "formulas": [
     {
       "name": "Nama Rumus",
@@ -1291,7 +1546,7 @@ Kembalikan HANYA JSON valid:
       "step_by_step_solution": "Pembahasan lengkap tanpa lompatan langkah",
       "misconception_map": {
         "0": "Benar karena ...",
-        "1": "Jebakan umum: siswa lupa mengonversi satuan / mengabaikan koefisien ...",
+        "1": "Jebakan umum: ...",
         "2": "Jebakan umum: ...",
         "3": "Jebakan umum: ...",
         "4": "Jebakan umum: ..."
@@ -1309,6 +1564,7 @@ Kembalikan HANYA JSON valid:
         content: JSON.stringify({
           blueprint,
           facts: groundedDigest.extracted_facts_and_rules.slice(0, 25),
+          matrices: groundedDigest.comparison_matrices.slice(0, 4),
           errata: groundedDigest.errata_audit_log,
           quiz_count: quizCount
         })
@@ -1326,13 +1582,11 @@ Kembalikan HANYA JSON valid:
    ============================================================================ */
 
 function sanitizeMasterPayload(payload, sourceText) {
-  // 1. Kunci entitas hukum/pasal agar angka Romawi tidak rusak menjadi angka biasa (misal Pasal 28I vs 281)
   const lockLegalNumerals = (str) => {
     if (typeof str !== "string") return str;
     return str
       .replace(/\bPasal\s+281\b/g, "Pasal 28I")
       .replace(/\bPasal\s+28\s*l\b/g, "Pasal 28I")
-      // Normalisasi penulisan ion kimia umum yang belum terbungkus KaTeX
       .replace(/(?<![$\\])\b(SO4|CO3|PO4|NO3|NH4|OH|Fe|Cu|Al|Ca|Mg|Na|Cl)\^([23]?[+-])\b/g, (_, ion, charge) => {
         const formattedIon = ion.replace(/(\d+)/g, "_$1");
         return `$\\text{${formattedIon}}^{${charge}}$`;
@@ -1354,7 +1608,6 @@ function sanitizeMasterPayload(payload, sourceText) {
 
   const clean = deepSanitize(payload);
 
-  // 2. Pastikan setiap learning_unit memiliki subbab_minigame valid
   clean.learning_units = (clean.learning_units || []).map((unit, idx) => {
     const validTypes = [
       "tap_match",
@@ -1381,6 +1634,14 @@ function sanitizeMasterPayload(payload, sourceText) {
         }
       };
     }
+
+    if (!Array.isArray(unit.mid_chapter_tables)) {
+      unit.mid_chapter_tables = [];
+    }
+    if (typeof unit.unit_core_anchor !== "string") {
+      unit.unit_core_anchor = "";
+    }
+
     return unit;
   });
 
@@ -1427,7 +1688,6 @@ function safeParseJSON(raw) {
     .replace(/\s*```$/i, "")
     .trim();
 
-  // Ekstrak blok objek JSON terluar jika ada teks pengantar/penutup
   const firstBrace = cleaned.indexOf("{");
   const lastBrace = cleaned.lastIndexOf("}");
   if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
@@ -1437,7 +1697,6 @@ function safeParseJSON(raw) {
   try {
     return JSON.parse(cleaned);
   } catch (_) {
-    // Perbaikan ringan trailing comma
     const repaired = cleaned.replace(/,\s*([}\]])/g, "$1");
     try {
       return JSON.parse(repaired);
@@ -1509,8 +1768,8 @@ export default {
       return new Response(
         JSON.stringify({
           status: "ok",
-          engine: "Webbel Dual-Architecture Content Engine v3.0",
-          tiers: ["Tier-1 Edge Orchestrator", "Tier-2 Grounded & Errata Auditor", "Tier-3 Deep Reasoning"]
+          engine: "Webbel Dual-Architecture Content Engine v4.0",
+          tiers: ["Tier-1 Edge Orchestrator", "Tier-2 Grounded & Critical Errata Auditor", "Tier-3 Dual-DNA Reasoning"]
         }),
         { status: 200, headers: corsHeaders }
       );
@@ -1585,9 +1844,7 @@ export default {
       );
     }
 
-    // 1C. Endpoint Diagnostik Hemat Token:
-    // - Default (/cek-api): 0 Token via GET /models (fallback micro-ping 5 token hanya jika /models tidak didukung)
-    // - Mode Ping (/cek-api?mode=ping): Tes inference nyata super irit (prompt "1", max_tokens: 5)
+    // 1C. Endpoint Diagnostik Hemat Token
     if (url.pathname === "/cek-api" && request.method === "GET") {
       const masterKey = env.LITELLM_MASTER_KEY;
       if (masterKey) {
@@ -1625,7 +1882,6 @@ export default {
           const start = Date.now();
 
           try {
-            // Langkah 1: Jika mode=models (default), coba GET /models dulu (0 token)
             if (mode === "models") {
               const modelsCheck = await checkProviderViaModelsEndpoint(item.provider, apiKey, env, 12000);
               if (modelsCheck.supported) {
@@ -1652,7 +1908,6 @@ export default {
               }
             }
 
-            // Langkah 2: Mode ping ATAU fallback otomatis jika provider tidak punya endpoint /models
             const result = await executeProviderRequest(
               item.provider,
               item.model,
@@ -1810,7 +2065,7 @@ export default {
       }
     }
 
-    // 3. Sajikan tampilan website (index.html, Bestime.ttf, Bestime.otf)
+    // 3. Sajikan tampilan website (index.html, css, js, Bestime.ttf, Bestime.otf)
     return env.ASSETS.fetch(request);
   }
 };
