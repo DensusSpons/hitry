@@ -46,7 +46,7 @@ function parseJSONAmanDenganLaTeX(rawTeks) {
       let repaired = kandidat.replace(/\\\\/g, dblPlaceholder);
       // Lindungi perintah LaTeX yang diawali f, b, t, r, n agar tidak dianggap control char JSON
       repaired = repaired.replace(
-        /\\(?=(?:frac|forall|fbox|flat|bar|beta|binom|bmatrix|big|bot|bullet|text|textbf|textit|textrm|theta|times|tan|tau|to|top|triangle|tilde|right|rho|rceil|rfloor|rangle|neq|nu|nabla|notin|natural)\b)/g,
+        /\\(?=(?:frac|forall|fbox|flat|bar|beta|binom|bmatrix|big|bot|bullet|begin|text|textbf|textit|textrm|theta|times|tan|tau|to|top|triangle|tilde|right|rho|rceil|rfloor|rangle|neq|nu|nabla|notin|natural)\b)/g,
         "\\\\"
       );
       // Gandakan sisa backslash tunggal yang bukan escape JSON valid
@@ -59,6 +59,229 @@ function parseJSONAmanDenganLaTeX(rawTeks) {
       return null;
     }
   }
+}
+
+// =========================================================
+// SANITIZER & RENDERER RUMUS KATEX ANTI-ERROR MERAH
+// =========================================================
+function escapeHtmlRumus(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function sanitasiDanEkstrakRumus(raw) {
+  let s = String(raw || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<\/?think>/gi, "")
+    .replace(/`/g, "")
+    .replace(/\\\[/g, "$$")
+    .replace(/\\\]/g, "$$")
+    .replace(/\\\(/g, "$")
+    .replace(/\\\)/g, "$")
+    .replace(/\\displaystyle\s*/g, "")
+    .trim();
+
+  // Perbaiki double backslash pada perintah LaTeX umum (\\frac -> \frac)
+  s = s.replace(
+    /\\\\(?=(?:frac|sum|sqrt|bar|cdot|times|div|pm|leq?|geq?|neq|approx|left|right|alpha|beta|gamma|theta|lambda|mu|pi|rho|sigma|omega|Delta|int|lim|sin|cos|tan|log|ln|text|mathrm|mathbf|begin|end|mid|max|min|quad|qquad|cases)\b)/g,
+    "\\"
+  );
+
+  // Hapus awalan bullet/label markdown seperti "- **Rumus Utama (Jangkauan):**"
+  s = s
+    .replace(/^[-*•\d.)\s]*\*{0,2}\s*(?:Rumus\s*(?:Utama|Pokok|Inti|Dasar)?(?:\s*\([^)]+\))?|Formula)\s*\*{0,2}\s*:\s*/i, "")
+    .trim();
+
+  // Hapus pembungkus $$...$$ atau $...$ di tepi luar
+  s = s.replace(/^\$\$\s*/, "").replace(/\s*\$\$$/, "");
+  if (s.startsWith("$") && s.endsWith("$") && s.length > 2 && !s.slice(1, -1).includes("$")) {
+    s = s.slice(1, -1).trim();
+  }
+
+  // Pisahkan teks penjelasan Bahasa Indonesia yang tercampur sebelum tanda ':'
+  let catatanPrefix = "";
+  const colonIdx = s.indexOf(":");
+  if (colonIdx !== -1 && colonIdx < 160) {
+    const kiri = s.slice(0, colonIdx).trim();
+    const kanan = s.slice(colonIdx + 1).trim();
+    const teksKiriTanpaMath = kiri.replace(/\$[^$]*\$/g, "").replace(/\\[a-zA-Z]+/g, "").trim();
+    const jumlahKataIndo = (teksKiriTanpaMath.match(/[a-zA-Z]{3,}/g) || []).length;
+    const kananPunyaMath = /[=\\^_]|\\frac|\\sum|\\sqrt|\\text/.test(kanan);
+    if (jumlahKataIndo >= 2 && kananPunyaMath && kanan.length >= 3) {
+      catatanPrefix = kiri.replace(/\*\*/g, "").trim();
+      s = kanan;
+    }
+  }
+
+  // Bersihkan sisa delimiter $$ atau $ yatim di dalam ekspresi rumus murni
+  s = s
+    .replace(/^\$\$\s*/, "")
+    .replace(/\s*\$\$$/, "")
+    .replace(/\$\$/g, " ")
+    .replace(/\$/g, "")
+    .trim();
+
+  // Tangani blok \begin{cases} yang terpotong atau tidak lengkap
+  if (/\\begin\{cases\}/.test(s) && !/\\end\{cases\}/.test(s)) {
+    const isiCases = s.split(/\\begin\{cases\}/)[1] || "";
+    const bersihCases = isiCases
+      .replace(/\\\\/g, ", \\quad ")
+      .replace(/&/g, " ")
+      .replace(/\\text\{([^{}]+)\}/g, "\\text{ $1 }")
+      .trim();
+    const lhsMatch = s.match(/^([^\\]+?)\s*\\begin\{cases\}/);
+    const lhs = lhsMatch ? lhsMatch[1].trim() : "";
+    if (bersihCases.length > 2) {
+      s = lhs ? `${lhs} ${bersihCases}` : bersihCases;
+    } else {
+      s = lhs ? `${lhs} \\text{ (bergantung } n \\text{ ganjil / genap)}` : "\\text{Rumus bercabang (ganjil / genap)}";
+    }
+  }
+
+  // Pastikan kurung kurawal seimbang agar KaTeX tidak gagal parse
+  let openBraces = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "{" && s[i - 1] !== "\\") openBraces++;
+    else if (s[i] === "}" && s[i - 1] !== "\\") openBraces--;
+  }
+  if (openBraces > 0) {
+    s += "}".repeat(openBraces);
+  } else if (openBraces < 0) {
+    let extra = Math.abs(openBraces);
+    s = s.replace(/\}/g, m => (extra-- > 0 ? "" : m));
+  }
+
+  return {
+    latex: s.trim(),
+    catatanPrefix
+  };
+}
+
+function normalisasiLatexRumus(raw) {
+  return sanitasiDanEkstrakRumus(raw).latex;
+}
+
+function formatLatexJadiTeksBersih(teks) {
+  if (!teks) return "";
+  const { latex, catatanPrefix } = sanitasiDanEkstrakRumus(teks);
+  let s = latex || String(teks);
+  s = s.replace(/\$\$/g, "").replace(/\$/g, "");
+  s = s.replace(/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g, (_, body) => {
+    return body
+      .split(/\\\\/)
+      .map(part => part.replace(/&/g, " ").trim())
+      .filter(Boolean)
+      .join(" | ");
+  });
+  s = s.replace(/\\begin\{cases\}/g, "").replace(/\\end\{cases\}/g, "");
+  s = s.replace(/\\text\{([^{}]+)\}/g, "$1");
+  s = s.replace(/\\mathrm\{([^{}]+)\}/g, "$1");
+  s = s.replace(/\\mathbf\{([^{}]+)\}/g, "$1");
+  s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1 / $2)");
+  s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1 / $2)");
+  s = s.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+  s = s.replace(/\\bar\{([^{}]+)\}/g, "$1̄");
+  s = s.replace(/\\cdot/g, "·");
+  s = s.replace(/\\times/g, "×");
+  s = s.replace(/\\div/g, "÷");
+  s = s.replace(/\\pm/g, "±");
+  s = s.replace(/\\leq?/g, "≤");
+  s = s.replace(/\\geq?/g, "≥");
+  s = s.replace(/\\neq/g, "≠");
+  s = s.replace(/\\approx/g, "≈");
+  s = s.replace(/\\mid/g, " | ");
+  s = s.replace(/\\max/g, "maks");
+  s = s.replace(/\\min/g, "min");
+  s = s.replace(/\\(?:to|rightarrow)/g, "→");
+  s = s.replace(/\\leftarrow/g, "←");
+  s = s.replace(/\\alpha/g, "α");
+  s = s.replace(/\\beta/g, "β");
+  s = s.replace(/\\gamma/g, "γ");
+  s = s.replace(/\\Delta/g, "Δ");
+  s = s.replace(/\\delta/g, "δ");
+  s = s.replace(/\\theta/g, "θ");
+  s = s.replace(/\\lambda/g, "λ");
+  s = s.replace(/\\mu/g, "μ");
+  s = s.replace(/\\pi/g, "π");
+  s = s.replace(/\\rho/g, "ρ");
+  s = s.replace(/\\sigma/g, "σ");
+  s = s.replace(/\\omega/g, "ω");
+  s = s.replace(/\\sum(?:_\{([^{}]+)\}\^\{([^{}]+)\})?/g, "Σ");
+  s = s.replace(/\\int/g, "∫");
+  s = s.replace(/\\(?:quad|qquad|,|;)/g, " ");
+  s = s.replace(/\^\{2\}/g, "²").replace(/\^2\b/g, "²");
+  s = s.replace(/\^\{3\}/g, "³").replace(/\^3\b/g, "³");
+  s = s.replace(/\^\{([^{}]+)\}/g, "^($1)");
+  s = s.replace(/_\{([^{}]+)\}/g, "_$1");
+  s = s.replace(/\\left|\\right|\\\{|\\\}/g, "");
+  s = s.replace(/\s{2,}/g, " ").trim();
+  return s || catatanPrefix || "";
+}
+
+function renderRumusDisplayAman(rawLatex) {
+  const { latex } = sanitasiDanEkstrakRumus(rawLatex);
+  if (!latex) return "";
+
+  if (window.katex && typeof window.katex.renderToString === "function") {
+    try {
+      return window.katex.renderToString(latex, {
+        displayMode: true,
+        throwOnError: true,
+        strict: false
+      });
+    } catch (_) {
+      try {
+        const simplified = latex
+          .replace(/\\begin\{[a-zA-Z*]+\}|\\end\{[a-zA-Z*]+\}/g, " ")
+          .replace(/&/g, " ")
+          .replace(/\\\\/g, ", ")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        return window.katex.renderToString(simplified, {
+          displayMode: true,
+          throwOnError: true,
+          strict: false
+        });
+      } catch (_2) {
+        return `<span style="font-family:'JetBrains Mono','Plus Jakarta Sans',sans-serif;font-weight:800;color:#0F172A;font-size:1.18rem;">${escapeHtmlRumus(formatLatexJadiTeksBersih(latex))}</span>`;
+      }
+    }
+  }
+
+  return `$$${latex}$$`;
+}
+
+function deteksiSimbolOtomatisDariLatex(latex) {
+  const kamus = [
+    { pola: /\\bar\{x\}/, simbol: "$\\bar{x}$", arti: "Nilai rata-rata (mean)" },
+    { pola: /\bMe\b/, simbol: "$Me$", arti: "Nilai median (nilai tengah)" },
+    { pola: /\bMo\b/, simbol: "$Mo$", arti: "Nilai modus (frekuensi terbanyak)" },
+    { pola: /Q_k|Q_\{k\}/, simbol: "$Q_k$", arti: "Kuartil ke-$k$ ($k = 1, 2, 3$)" },
+    { pola: /D_k|D_\{k\}/, simbol: "$D_k$", arti: "Desil ke-$k$ ($k = 1, 2, \\dots, 9$)" },
+    { pola: /s\^2|s\^\{2\}/, simbol: "$s^2$", arti: "Varians (ragam) data" },
+    { pola: /(?:^|[^a-zA-Z])s(?:[^a-zA-Z^]|$)/, simbol: "$s$", arti: "Simpangan baku (standar deviasi)" },
+    { pola: /f_i|f_\{i\}/, simbol: "$f_i$", arti: "Frekuensi kelas atau data ke-$i$" },
+    { pola: /x_i|x_\{i\}/, simbol: "$x_i$", arti: "Nilai data atau titik tengah kelas ke-$i$" },
+    { pola: /cf_\{?prev\}?|F_k/, simbol: "$cf_{prev}$", arti: "Frekuensi kumulatif sebelum kelas acuan" },
+    { pola: /f_m|f_\{m\}/, simbol: "$f_m$", arti: "Frekuensi pada kelas median" },
+    { pola: /d_1|d_\{1\}/, simbol: "$d_1$", arti: "Selisih frekuensi kelas modus dengan kelas sebelumnya" },
+    { pola: /d_2|d_\{2\}/, simbol: "$d_2$", arti: "Selisih frekuensi kelas modus dengan kelas sesudahnya" },
+    { pola: /(?:^|[^a-zA-Z])(?:L|T_b|T_\{b\})(?:[^a-zA-Z]|$)/, simbol: "$L / T_b$", arti: "Tepi bawah kelas interval acuan" },
+    { pola: /(?:^|[^a-zA-Z])(?:w|p)(?:[^a-zA-Z]|$)/, simbol: "$w / p$", arti: "Panjang (lebar) interval kelas" },
+    { pola: /(?:^|[^a-zA-Z])[nN](?:[^a-zA-Z]|$)/, simbol: "$n / N$", arti: "Banyaknya seluruh data / total frekuensi" }
+  ];
+
+  const hasil = [];
+  for (const item of kamus) {
+    if (item.pola.test(latex)) {
+      hasil.push({ simbol: item.simbol, arti: item.arti });
+    }
+    if (hasil.length >= 4) break;
+  }
+  return hasil;
 }
 
 // =========================================================
@@ -373,19 +596,38 @@ function toggleBookmarkWTip(id) {
 }
 
 function renderKaTeXSafe(el) {
-  if (el && window.renderMathInElement) {
-    renderMathInElement(el, {
-      delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "$", right: "$", display: false }
-      ],
-      throwOnError: false
-    });
+  if (!el) return;
+  if (window.renderMathInElement) {
+    try {
+      renderMathInElement(el, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "$", right: "$", display: false }
+        ],
+        throwOnError: false,
+        strict: false
+      });
+    } catch (e) {
+      console.warn("KaTeX render warning:", e);
+    }
   }
+  // Bersihkan elemen error merah KaTeX (.katex-error) jika masih ada sintaks rusak
+  try {
+    el.querySelectorAll(".katex-error").forEach(errSpan => {
+      const rawExpr = errSpan.textContent || "";
+      errSpan.outerHTML = `<span style="font-family:'JetBrains Mono',sans-serif;font-weight:700;color:#0F172A;">${escapeHtmlRumus(formatLatexJadiTeksBersih(rawExpr))}</span>`;
+    });
+  } catch (_) {}
 }
 
 function formatInlineMarkdownSafe(str) {
-  const bersih = bersihkanKarakterRumusMentah(String(str || ""));
+  let bersih = String(str || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<\/?think>/gi, "")
+    .trim();
+  if (typeof bersihkanKarakterRumusMentah === "function") {
+    bersih = bersihkanKarakterRumusMentah(bersih);
+  }
   const escaped = bersih
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -448,55 +690,40 @@ function renderWTipsWorkspace() {
       <div class="mnemonic-story-box">
         🧠 ${formatInlineMarkdownSafe(tip.mnemonic_story)}
       </div>
-      ${Array.isArray(tip.mnemonic_breakdown) && tip.mnemonic_breakdown.length > 0 ? `
-        <div class="mnemonic-pills-list">
-          ${tip.mnemonic_breakdown.map(m => `
-            <div class="mnemonic-pill">
-              <span class="mnemonic-key">${formatInlineMarkdownSafe(m.huruf)}</span>
-              <span>${formatInlineMarkdownSafe(m.arti)}</span>
-            </div>
-          `).join("")}
-        </div>
-      ` : ""}
     ` : "";
 
-    const shouldShowExplanation = tip.explanation && !(tip.tag === "#JembatanKeledai" && tip.mnemonic_story === tip.explanation);
-    const explanationBlock = shouldShowExplanation
-      ? `<p class="wtip-desc-text">${formatInlineMarkdownSafe(tip.explanation)}</p>`
-      : "";
+    const breakdownBlock = (tip.mnemonic_breakdown && tip.mnemonic_breakdown.length > 0) ? `
+      <div class="mnemonic-breakdown">
+        ${tip.mnemonic_breakdown.map(b => `
+          <div class="mnemonic-pill">
+            <strong>${formatInlineMarkdownSafe(b.huruf)}</strong>
+            <span>${formatInlineMarkdownSafe(b.arti)}</span>
+          </div>
+        `).join("")}
+      </div>
+    ` : "";
+
+    const expBlock = (tip.explanation && !(tip.tag === "#JembatanKeledai" && tip.mnemonic_story === tip.explanation)) ? `
+      <p class="wtip-explanation">${formatInlineMarkdownSafe(tip.explanation)}</p>
+    ` : "";
 
     return `
       <article class="wtip-card" data-tag="${tip.tag}">
-        <svg class="wtip-w-watermark" viewBox="0 0 110 85" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M8 12L28 72L55 26L82 72L102 12" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <div class="wtip-card-top">
-            <div class="wtip-badges-wrap">
-              <span class="wtip-brand-pill"><span>W</span> TIPS</span>
-              <span class="wtip-tag-badge">${tip.tag}</span>
-              <span class="wtip-time-pill">${tip.time_saved}</span>
-            </div>
-            <button type="button" class="btn-bookmark-wtip ${isSaved ? "saved" : ""}" title="${isSaved ? "Hapus simpanan" : "Simpan W Tip"}" onclick="toggleBookmarkWTip('${safeIdAttr}')">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="${isSaved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
-              </svg>
-            </button>
+        <div class="wtip-card-top">
+          <div class="wtip-badges-left">
+            <span class="wtip-tag-badge">${tip.tag}</span>
+            <span class="wtip-time-pill">${tip.time_saved}</span>
           </div>
-
-          <h4 class="wtip-hook-title">${formatInlineMarkdownSafe(tip.hook_title)}</h4>
-
-          <div class="wtip-body">
-            ${explanationBlock}
-            ${mnemonicBlock}
-            ${lwBlock}
-          </div>
+          <button type="button" class="btn-bookmark-wtip ${isSaved ? "saved" : ""}" title="${isSaved ? "Hapus dari tersimpan" : "Simpan W Tip"}" onclick="toggleBookmarkWTip('${safeIdAttr}')">
+            ${isSaved ? "🔖" : "📑"}
+          </button>
         </div>
-
-        <div class="wtip-footer-condition">
-          ⚠️ <strong>Berlaku jika:</strong> ${formatInlineMarkdownSafe(tip.condition_note)}
-        </div>
+        <h4 class="wtip-hook-title">${formatInlineMarkdownSafe(tip.hook_title)}</h4>
+        ${expBlock}
+        ${lwBlock}
+        ${mnemonicBlock}
+        ${breakdownBlock}
+        ${tip.condition_note ? `<div class="wtip-condition-footer">📌 <span>${formatInlineMarkdownSafe(tip.condition_note)}</span></div>` : ""}
       </article>
     `;
   }).join("");
@@ -505,9 +732,13 @@ function renderWTipsWorkspace() {
 }
 
 // =========================================================
-// MESIN MINIGAME INTERAKTIF PER SUB-BAB (SHUFFLE-BAG + 7 GAME)
+// MINIGAME INTERAKTIF PER SUB-BAB (7 TIPE GAME)
 // =========================================================
-const JENIS_MINIGAME_LIST = [
+let minigameSubbabList = [];
+let minigameTuntasSet = new Set();
+let minigameStateMap = {};
+
+const TIPE_MINIGAME_KATALOG = [
   "tap_match",
   "step_sequencer",
   "bucket_sorter",
@@ -517,50 +748,8 @@ const JENIS_MINIGAME_LIST = [
   "which_one"
 ];
 
-const META_MINIGAME = {
-  tap_match: {
-    ikon: "🧩",
-    judul: "Jodohkan Pasangan",
-    instruksiDefault: "Ketuk kartu di kiri lalu ketuk pasangannya yang sesuai di kanan."
-  },
-  step_sequencer: {
-    ikon: "🔢",
-    judul: "Urutkan Alur",
-    instruksiDefault: "Ketuk kartu tahapan secara berurutan dari langkah ke-1 hingga terakhir."
-  },
-  bucket_sorter: {
-    ikon: "🗂️",
-    judul: "Pilah Cepat",
-    instruksiDefault: "Ketuk kategori yang tepat untuk memilah setiap kartu pernyataan."
-  },
-  fill_blanks: {
-    ikon: "✍️",
-    judul: "Isi Bagian Rumpang",
-    instruksiDefault: "Ketuk pilihan kata/simbol di bawah untuk melengkapi bagian kosong."
-  },
-  spot_hoax: {
-    ikon: "🕵️",
-    judul: "Detektif Jebakan",
-    instruksiDefault: "Temukan dan ketuk 1 pernyataan yang SALAH / mengandung miskonsepsi!"
-  },
-  formula_builder: {
-    ikon: "🧱",
-    judul: "Rakit Potongan",
-    instruksiDefault: "Ketuk potongan blok di bawah secara berurutan untuk merakit susunan yang benar."
-  },
-  which_one: {
-    ikon: "⚡",
-    judul: "Adu Cepat Dua Kubu",
-    instruksiDefault: "Ketuk satu kubu yang paling tepat menjawab pertanyaan pembanding ini!"
-  }
-};
-
-let minigameSubbabList = [];
-let minigameTuntasSet = new Set();
-let minigameStateMap = {};
-
 function fisherYatesShuffle(arr) {
-  const copy = Array.isArray(arr) ? arr.slice() : [];
+  const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -569,364 +758,141 @@ function fisherYatesShuffle(arr) {
 }
 
 function acakTidakIdentik(arr) {
-  if (!Array.isArray(arr) || arr.length <= 1) return arr ? arr.slice() : [];
-  let kandidat = fisherYatesShuffle(arr);
-  let percobaan = 0;
-  while (percobaan < 6 && kandidat.every((v, idx) => v === arr[idx])) {
-    kandidat = fisherYatesShuffle(arr);
-    percobaan++;
+  if (!Array.isArray(arr) || arr.length <= 1) return [...(arr || [])];
+  for (let tries = 0; tries < 6; tries++) {
+    const sh = fisherYatesShuffle(arr);
+    const samaSemua = sh.every((item, idx) => JSON.stringify(item) === JSON.stringify(arr[idx]));
+    if (!samaSemua) return sh;
   }
-  return kandidat;
+  return [...arr.slice(1), arr[0]];
 }
 
-function bagiTipeMinigameShuffleBag(jumlahSubbab) {
-  const total = Math.max(0, Number(jumlahSubbab) || 0);
-  const hasil = [];
-  let bag = [];
-  while (hasil.length < total) {
-    if (bag.length === 0) {
-      bag = fisherYatesShuffle(JENIS_MINIGAME_LIST);
-      if (hasil.length > 0 && bag.length > 1 && bag[0] === hasil[hasil.length - 1]) {
-        [bag[0], bag[1]] = [bag[1], bag[0]];
-      }
-    }
-    hasil.push(bag.shift());
-  }
-  return hasil;
+function formatTeksMinigameAman(teks) {
+  return formatInlineMarkdownSafe(String(teks || "").trim());
 }
 
-function adaptBackendMinigameToFrontend(rawItem) {
-  if (!rawItem || typeof rawItem !== "object") return rawItem;
-  if (!rawItem.type || !rawItem.payload) return rawItem;
+function pilihTipeMinigameOtomatis(bab, idx, mapel) {
+  const gabungan = `${bab?.subjudul || ""} ${bab?.penjelasan || ""} ${mapel || ""}`.toLowerCase();
+  const punyaRumus = /\$\$|\\frac|\\sqrt|=/.test(gabungan);
+  const punyaUrutan = /langkah|tahap|urutan|proses|mekanisme|siklus|prosedur/.test(gabungan);
+  const punyaKategori = /jenis|klasifikasi|perbedaan|golongan|ciri|faktor/.test(gabungan);
 
-  const tipeMap = {
-    tap_match: "tap_match",
-    true_false_blitz: "bucket_sorter",
-    order_sequence: "step_sequencer",
-    fill_blank: "fill_blanks",
-    spot_error: "spot_hoax",
-    scenario_choice: "which_one",
-    quick_calc: "which_one"
-  };
+  const rotasi = [
+    punyaRumus ? "formula_builder" : "tap_match",
+    punyaUrutan ? "step_sequencer" : "spot_hoax",
+    punyaKategori ? "bucket_sorter" : "fill_blanks",
+    "which_one",
+    "tap_match",
+    "spot_hoax",
+    "fill_blanks"
+  ];
+  return rotasi[idx % rotasi.length];
+}
 
-  const mappedTipe = tipeMap[rawItem.type] || "which_one";
-  const p = rawItem.payload || {};
-  const titleInstruksi = String(rawItem.title || META_MINIGAME[mappedTipe]?.instruksiDefault || "").trim();
+function validasiDanNormalisasiItemMinigame(rawItem, tipeDefault, bab, idx, dataMateri) {
+  const tipe = TIPE_MINIGAME_KATALOG.includes(rawItem?.tipe_game) ? rawItem.tipe_game : tipeDefault;
+  const judulBab = bab?.subjudul || `Sub-Bab ${idx + 1}`;
 
-  if (rawItem.type === "tap_match" && Array.isArray(p.pairs)) {
+  if (tipe === "tap_match" && Array.isArray(rawItem?.pasangan) && rawItem.pasangan.length >= 2) {
     return {
       tipe_game: "tap_match",
-      instruksi: titleInstruksi,
-      pasangan: p.pairs.map(pr => ({ kiri: pr.left || pr.kiri || "", kanan: pr.right || pr.kanan || "" }))
-    };
-  }
-
-  if (rawItem.type === "true_false_blitz" && Array.isArray(p.statements)) {
-    return {
-      tipe_game: "bucket_sorter",
-      instruksi: titleInstruksi || "Pilah pernyataan berikut ke kategori BENAR atau SALAH!",
-      kategori_a: "BENAR",
-      kategori_b: "SALAH",
-      kartu: p.statements.map(st => ({
-        teks: st.statement || st.teks || "",
-        kategori: st.is_true ? "A" : "B"
+      instruksi: rawItem.instruksi || `Pasangkan konsep di kolom kiri dengan penjelasan yang tepat pada "${judulBab}":`,
+      pasangan: rawItem.pasangan.slice(0, 4).map(p => ({
+        kiri: String(p.kiri || "").trim(),
+        kanan: String(p.kanan || "").trim()
       }))
     };
   }
 
-  if (rawItem.type === "order_sequence" && Array.isArray(p.items)) {
+  if (tipe === "step_sequencer" && Array.isArray(rawItem?.langkah) && rawItem.langkah.length >= 3) {
     return {
       tipe_game: "step_sequencer",
-      instruksi: String(p.instruction || titleInstruksi),
-      langkah: p.items
+      instruksi: rawItem.instruksi || `Ketuk kartu secara berurutan dari langkah pertama hingga akhir pada "${judulBab}":`,
+      langkah: rawItem.langkah.slice(0, 5).map(l => String(l).trim())
     };
   }
 
-  if (rawItem.type === "fill_blank" && typeof p.sentence_template === "string") {
-    const parts = p.sentence_template.split(/\{\{\s*blank\s*\}\}|_{2,}/i);
-    if (parts.length >= 2) {
-      const needed = parts.length - 1;
-      const ansArr = Array.isArray(p.answer) ? p.answer : [String(p.answer || "Konsep")];
-      while (ansArr.length < needed) ansArr.push(ansArr[0] || "Konsep");
-      return {
-        tipe_game: "fill_blanks",
-        instruksi: titleInstruksi,
-        segmen: parts,
-        jawaban: ansArr.slice(0, needed),
-        pengecoh: Array.isArray(p.distractors) && p.distractors.length > 0 ? p.distractors : ["Bukan pilihan", "Pengecoh"]
-      };
-    }
-  }
-
-  if (rawItem.type === "spot_error" && p.faulty_statement) {
-    return {
-      tipe_game: "spot_hoax",
-      instruksi: titleInstruksi || "Temukan 1 pernyataan yang KELIRU pada sub-bab ini!",
-      pernyataan: [
-        { teks: String(p.correction || "Konsep sesuai aturan baku materi."), hoaks: false },
-        { teks: String(p.faulty_statement), hoaks: true },
-        { teks: String(p.reason || "Penerapan syarat batas harus diperhatikan."), hoaks: false }
-      ],
-      penjelasan_hoaks: String(p.reason || p.correction || "Pernyataan tersebut mengandung kekeliruan konsep.")
-    };
-  }
-
-  if (rawItem.type === "scenario_choice" && Array.isArray(p.options) && p.options.length >= 2) {
-    const correctIdx = typeof p.correct_index === "number" ? p.correct_index : 0;
-    const wrongIdx = correctIdx === 0 ? 1 : 0;
-    const putCorrectFirst = Math.random() < 0.5;
-    return {
-      tipe_game: "which_one",
-      instruksi: titleInstruksi,
-      pertanyaan: `${p.scenario ? p.scenario + " — " : ""}${p.question || "Manakah analisis yang tepat?"}`,
-      opsi_a: putCorrectFirst ? p.options[correctIdx] : p.options[wrongIdx],
-      opsi_b: putCorrectFirst ? p.options[wrongIdx] : p.options[correctIdx],
-      jawaban_benar: putCorrectFirst ? "A" : "B",
-      penjelasan: String(p.rationale || "Sesuai dengan analisis konsep pada sub-bab ini.")
-    };
-  }
-
-  if (rawItem.type === "quick_calc") {
-    const benarVal = `${p.correct_value || ""} ${p.unit || ""}`.trim();
-    const distractor = (Array.isArray(p.options) ? p.options.find(o => String(o).trim() !== String(p.correct_value).trim()) : null) || "0";
-    const putCorrectFirst = Math.random() < 0.5;
-    return {
-      tipe_game: "which_one",
-      instruksi: titleInstruksi || "Hitung cepat hasil yang tepat!",
-      pertanyaan: `${p.prompt || "Berapakah hasil perhitungannya?"}${p.formula_hint ? ` (${p.formula_hint})` : ""}`,
-      opsi_a: putCorrectFirst ? benarVal : String(distractor),
-      opsi_b: putCorrectFirst ? String(distractor) : benarVal,
-      jawaban_benar: putCorrectFirst ? "A" : "B",
-      penjelasan: `Hasil tepat adalah ${benarVal}.`
-    };
-  }
-
-  return rawItem;
-}
-
-function buatFallbackItemMinigameTunggal(tipe, bab, idx, dataMateri) {
-  const judulBab = String(bab?.subjudul || `Sub-Bab ${idx + 1}`).trim();
-  const judulMateri = String(dataMateri?.judul || "Materi Belajar").trim();
-  const defs = Array.isArray(dataMateri?.definisi_kunci) ? dataMateri.definisi_kunci : [];
-  const d1 = defs[idx % Math.max(1, defs.length)] || { istilah: judulBab, definisi: `Konsep pokok pada ${judulBab}` };
-  const d2 = defs[(idx + 1) % Math.max(1, defs.length)] || { istilah: judulMateri, definisi: `Ruang lingkup utama ${judulMateri}` };
-  const d3 = defs[(idx + 2) % Math.max(1, defs.length)] || { istilah: "Syarat Konsep", definisi: "Aturan dasar penerapan materi" };
-
-  if (tipe === "tap_match") {
-    return {
-      tipe_game: "tap_match",
-      instruksi: META_MINIGAME.tap_match.instruksiDefault,
-      pasangan: [
-        { kiri: d1.istilah.slice(0, 36), kanan: d1.definisi.slice(0, 56) },
-        { kiri: d2.istilah.slice(0, 36), kanan: d2.definisi.slice(0, 56) },
-        { kiri: d3.istilah.slice(0, 36), kanan: d3.definisi.slice(0, 56) }
-      ]
-    };
-  }
-
-  if (tipe === "step_sequencer") {
-    return {
-      tipe_game: "step_sequencer",
-      instruksi: META_MINIGAME.step_sequencer.instruksiDefault,
-      langkah: [
-        `Identifikasi konsep dasar pada ${judulBab}`,
-        "Periksa syarat batas & variabel yang diketahui",
-        "Terapkan prinsip atau rumus utama secara runtut",
-        "Verifikasi kesesuaian hasil akhir dengan konsep"
-      ]
-    };
-  }
-
-  if (tipe === "bucket_sorter") {
+  if (tipe === "bucket_sorter" && Array.isArray(rawItem?.kategori) && rawItem.kategori.length >= 2 && Array.isArray(rawItem?.kartu) && rawItem.kartu.length >= 2) {
+    const kat = rawItem.kategori.slice(0, 2).map(k => String(k).trim());
     return {
       tipe_game: "bucket_sorter",
-      instruksi: META_MINIGAME.bucket_sorter.instruksiDefault,
-      kategori_a: "Prinsip Tepat",
-      kategori_b: "Miskonsepsi",
-      kartu: [
-        { teks: `${judulBab} memerlukan pemahaman syarat konsep sebelum diterapkan.`, kategori: "A" },
-        { teks: `Semua kasus pada ${judulMateri} dapat diselesaikan tanpa memperhatikan syarat batas.`, kategori: "B" },
-        { teks: `Hubungan antarvariabel pada ${judulBab} bersifat konsisten sesuai aturan materi.`, kategori: "A" }
-      ]
+      instruksi: rawItem.instruksi || `Kelompokkan kartu pernyataan berikut ke kategori yang tepat:`,
+      kategori: kat,
+      kartu: rawItem.kartu.slice(0, 5).map(c => ({
+        teks: String(c.teks || "").trim(),
+        kategori: kat.includes(String(c.kategori || "").trim()) ? String(c.kategori || "").trim() : kat[0]
+      }))
     };
   }
 
-  if (tipe === "fill_blanks") {
+  if (tipe === "fill_blanks" && Array.isArray(rawItem?.jawaban) && rawItem.jawaban.length >= 1 && Array.isArray(rawItem?.segmen_teks)) {
     return {
       tipe_game: "fill_blanks",
-      instruksi: META_MINIGAME.fill_blanks.instruksiDefault,
-      segmen: ["Pembahasan pada ", " merupakan bagian penting dari ", "."],
-      jawaban: [judulBab.slice(0, 32), judulMateri.slice(0, 32)],
-      pengecoh: ["Bukan bagian materi", "Asumsi acak"]
+      instruksi: rawItem.instruksi || "Lengkapi bagian rumpang berikut dengan memilih kata kunci yang tepat:",
+      segmen_teks: rawItem.segmen_teks.map(s => String(s)),
+      jawaban: rawItem.jawaban.map(j => String(j).trim()),
+      pengecoh: Array.isArray(rawItem.pengecoh) ? rawItem.pengecoh.slice(0, 3).map(p => String(p).trim()) : ["Variabel bebas", "Konstanta"]
     };
   }
 
-  if (tipe === "spot_hoax") {
+  if (tipe === "spot_hoax" && Array.isArray(rawItem?.pernyataan) && rawItem.pernyataan.length >= 2) {
     return {
       tipe_game: "spot_hoax",
-      instruksi: META_MINIGAME.spot_hoax.instruksiDefault,
-      pernyataan: [
-        { teks: `Pemahaman konsep dasar ${judulBab} membantu mencegah kesalahan analisis soal.`, hoaks: false },
-        { teks: `Pada ${judulBab}, syarat dan ketentuan konsep boleh diabaikan sepenuhnya.`, hoaks: true },
-        { teks: `${judulBab} berkaitan erat dengan kerangka besar ${judulMateri}.`, hoaks: false }
-      ],
-      penjelasan_hoaks: `Syarat dan ketentuan konsep pada ${judulBab} wajib diperhatikan agar tidak terjebak pengecoh soal.`
+      instruksi: rawItem.instruksi || "Temukan 1 pernyataan yang KELIRU (Miskonsepsi) di bawah ini:",
+      pernyataan: rawItem.pernyataan.slice(0, 3).map(p => ({
+        teks: String(p.teks || "").trim(),
+        hoaks: Boolean(p.hoaks)
+      })),
+      penjelasan_hoaks: String(rawItem.penjelasan_hoaks || "Perhatikan kembali definisi dan syarat konsep pada sub-bab ini.").trim()
     };
   }
 
-  if (tipe === "formula_builder") {
+  if (tipe === "formula_builder" && Array.isArray(rawItem?.urutan_benar) && rawItem.urutan_benar.length >= 3) {
     return {
       tipe_game: "formula_builder",
-      instruksi: META_MINIGAME.formula_builder.instruksiDefault,
-      label_target: `Susun alur berpikir ${judulBab}:`,
-      urutan_benar: ["Identifikasi Konsep", "→", "Cek Syarat", "→", "Eksekusi Solusi"],
-      pengecoh: ["Tebak Acak", "Abaikan Satuan"]
+      instruksi: rawItem.instruksi || "Susun blok komponen berikut menjadi bentuk rumus/aturan yang benar:",
+      label_target: String(rawItem.label_target || `Target: ${judulBab}`).trim(),
+      urutan_benar: rawItem.urutan_benar.slice(0, 6).map(u => String(u).trim()),
+      pengecoh: Array.isArray(rawItem.pengecoh) ? rawItem.pengecoh.slice(0, 2).map(p => String(p).trim()) : ["+ 1", "÷ 0"]
     };
   }
 
+  if (tipe === "which_one" && rawItem?.pertanyaan && rawItem?.opsi_a && rawItem?.opsi_b) {
+    return {
+      tipe_game: "which_one",
+      instruksi: rawItem.instruksi || "Pilih pernyataan yang paling tepat berdasarkan sub-bab ini:",
+      pertanyaan: String(rawItem.pertanyaan).trim(),
+      opsi_a: String(rawItem.opsi_a).trim(),
+      opsi_b: String(rawItem.opsi_b).trim(),
+      jawaban_benar: String(rawItem.jawaban_benar || "A").toUpperCase().includes("B") ? "B" : "A",
+      penjelasan: String(rawItem.penjelasan || "Pilihan tersebut sesuai dengan prinsip utama materi.").trim()
+    };
+  }
+
+  // Fallback deterministik berkualitas berbasis isi bab
+  const kalimatBersih = String(bab?.penjelasan || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[#>*`$]/g, "")
+    .split(/[.!?]\s+/)
+    .map(s => s.trim())
+    .filter(s => s.length > 20 && s.length < 150);
+
+  const faktaUtama = kalimatBersih[0] || `Pemahaman konsep inti pada ${judulBab} diperlukan sebelum menyelesaikan soal analisis.`;
   return {
     tipe_game: "which_one",
-    instruksi: META_MINIGAME.which_one.instruksiDefault,
-    pertanyaan: `Pendekatan manakah yang paling tepat saat mempelajari "${judulBab}"?`,
-    opsi_a: "Memahami hubungan konsep & syarat batasnya terlebih dahulu",
-    opsi_b: "Menghafal hasil akhir tanpa memahami alasan di baliknya",
+    instruksi: `Uji Cepat Pemahaman: ${judulBab}`,
+    pertanyaan: `Manakah pernyataan yang sesuai dengan konsep pada sub-bab "${judulBab}"?`,
+    opsi_a: faktaUtama,
+    opsi_b: `Konsep pada ${judulBab} dapat diabaikan karena tidak memengaruhi hasil akhir.`,
     jawaban_benar: "A",
-    penjelasan: `Memahami hubungan konsep dan syarat batas pada ${judulBab} membuatmu siap menghadapi variasi soal HOTS.`
+    penjelasan: `Benar! ${faktaUtama}`
   };
-}
-
-function validasiDanNormalisasiItemMinigame(rawItem, tipeDefault, bab, idx, dataMateri) {
-  const adaptedRaw = adaptBackendMinigameToFrontend(rawItem);
-  const tipe = JENIS_MINIGAME_LIST.includes(adaptedRaw?.tipe_game) ? adaptedRaw.tipe_game : tipeDefault;
-  const meta = META_MINIGAME[tipe] || META_MINIGAME.which_one;
-  const instruksi = String(adaptedRaw?.instruksi || meta.instruksiDefault).trim();
-
-  if (tipe === "tap_match") {
-    const pairs = Array.isArray(adaptedRaw?.pasangan)
-      ? adaptedRaw.pasangan
-          .filter(p => p && String(p.kiri || "").trim() && String(p.kanan || "").trim())
-          .slice(0, 4)
-          .map(p => ({ kiri: String(p.kiri).trim(), kanan: String(p.kanan).trim() }))
-      : [];
-    if (pairs.length >= 3) {
-      return { tipe_game: "tap_match", instruksi, pasangan: pairs };
-    }
-  }
-
-  if (tipe === "step_sequencer") {
-    const steps = Array.isArray(adaptedRaw?.langkah)
-      ? adaptedRaw.langkah.map(s => String(s || "").trim()).filter(Boolean).slice(0, 4)
-      : [];
-    if (steps.length >= 3) {
-      return { tipe_game: "step_sequencer", instruksi, langkah: steps };
-    }
-  }
-
-  if (tipe === "bucket_sorter") {
-    const katA = String(adaptedRaw?.kategori_a || "").trim();
-    const katB = String(adaptedRaw?.kategori_b || "").trim();
-    const cards = Array.isArray(adaptedRaw?.kartu)
-      ? adaptedRaw.kartu
-          .filter(c => c && String(c.teks || "").trim())
-          .slice(0, 5)
-          .map(c => ({
-            teks: String(c.teks).trim(),
-            kategori: String(c.kategori || "A").toUpperCase().includes("B") ? "B" : "A"
-          }))
-      : [];
-    if (katA && katB && cards.length >= 2) {
-      return { tipe_game: "bucket_sorter", instruksi, kategori_a: katA, kategori_b: katB, kartu: cards };
-    }
-  }
-
-  if (tipe === "fill_blanks") {
-    let segmen = Array.isArray(adaptedRaw?.segmen) ? adaptedRaw.segmen.map(s => String(s ?? "")) : null;
-    const jawaban = Array.isArray(adaptedRaw?.jawaban)
-      ? adaptedRaw.jawaban.map(j => String(j || "").trim()).filter(Boolean).slice(0, 3)
-      : [];
-    const pengecoh = Array.isArray(adaptedRaw?.pengecoh)
-      ? adaptedRaw.pengecoh.map(p => String(p || "").trim()).filter(Boolean).slice(0, 2)
-      : [];
-
-    if ((!segmen || segmen.length !== jawaban.length + 1) && typeof adaptedRaw?.kalimat === "string") {
-      const splitTpl = adaptedRaw.kalimat.split(/\[\s*___\s*\]|_{2,}/);
-      if (splitTpl.length === jawaban.length + 1) {
-        segmen = splitTpl;
-      }
-    }
-
-    if (segmen && segmen.length === jawaban.length + 1 && jawaban.length >= 2) {
-      return {
-        tipe_game: "fill_blanks",
-        instruksi,
-        segmen,
-        jawaban,
-        pengecoh: pengecoh.length > 0 ? pengecoh : ["Bukan pilihan", "Pengecualian"]
-      };
-    }
-  }
-
-  if (tipe === "spot_hoax") {
-    const list = Array.isArray(adaptedRaw?.pernyataan)
-      ? adaptedRaw.pernyataan
-          .filter(p => p && String(p.teks || "").trim())
-          .slice(0, 3)
-          .map(p => ({ teks: String(p.teks).trim(), hoaks: Boolean(p.hoaks) }))
-      : [];
-    const jmlHoaks = list.filter(p => p.hoaks).length;
-    if (list.length === 3 && jmlHoaks === 1) {
-      return {
-        tipe_game: "spot_hoax",
-        instruksi,
-        pernyataan: list,
-        penjelasan_hoaks: String(adaptedRaw?.penjelasan_hoaks || "Pernyataan tersebut bertentangan dengan konsep utama pada sub-bab ini.").trim()
-      };
-    }
-  }
-
-  if (tipe === "formula_builder") {
-    const urutan = Array.isArray(adaptedRaw?.urutan_benar)
-      ? adaptedRaw.urutan_benar.map(u => String(u || "").trim()).filter(Boolean).slice(0, 6)
-      : [];
-    const pengecoh = Array.isArray(adaptedRaw?.pengecoh)
-      ? adaptedRaw.pengecoh.map(p => String(p || "").trim()).filter(Boolean).slice(0, 2)
-      : [];
-    if (urutan.length >= 3) {
-      return {
-        tipe_game: "formula_builder",
-        instruksi,
-        label_target: String(adaptedRaw?.label_target || "Susun urutan yang tepat:").trim(),
-        urutan_benar: urutan,
-        pengecoh: pengecoh.length > 0 ? pengecoh : ["$\\neq$", "$0$"]
-      };
-    }
-  }
-
-  if (tipe === "which_one") {
-    const pertanyaan = String(adaptedRaw?.pertanyaan || "").trim();
-    const opsiA = String(adaptedRaw?.opsi_a || "").trim();
-    const opsiB = String(adaptedRaw?.opsi_b || "").trim();
-    const benar = String(adaptedRaw?.jawaban_benar || "A").toUpperCase().includes("B") ? "B" : "A";
-    if (pertanyaan && opsiA && opsiB) {
-      return {
-        tipe_game: "which_one",
-        instruksi,
-        pertanyaan,
-        opsi_a: opsiA,
-        opsi_b: opsiB,
-        jawaban_benar: benar,
-        penjelasan: String(adaptedRaw?.penjelasan || "Jawaban sesuai konsep inti sub-bab ini.").trim()
-      };
-    }
-  }
-
-  return buatFallbackItemMinigameTunggal(tipeDefault, bab, idx, dataMateri);
 }
 
 function bangunFallbackMinigameSubbab(dataMateri, daftarTipe) {
   const babList = Array.isArray(dataMateri?.bab_materi) ? dataMateri.bab_materi : [];
   return babList.map((bab, idx) =>
-    buatFallbackItemMinigameTunggal(daftarTipe[idx] || "which_one", bab, idx, dataMateri)
+    validasiDanNormalisasiItemMinigame(null, daftarTipe[idx] || "which_one", bab, idx, dataMateri)
   );
 }
 
@@ -934,18 +900,23 @@ async function buatDataMinigameSubbab(dataMateri, konteksBersih) {
   const babList = Array.isArray(dataMateri?.bab_materi) ? dataMateri.bab_materi : [];
   if (babList.length === 0) return [];
 
-  const daftarTipe = bagiTipeMinigameShuffleBag(babList.length);
+  const daftarTipe = babList.map((bab, idx) => pilihTipeMinigameOtomatis(bab, idx, dataMateri.bidang));
   const daftarTargetSubbab = babList
-    .map((b, i) => `Sub-bab ${i + 1} [tipe_game="${daftarTipe[i]}"]: ${b.subjudul}\nRingkasan: ${String(b.penjelasan || "").slice(0, 500)}`)
+    .map((bab, idx) => `Sub-Bab ${idx + 1}: ${bab.subjudul} | Tipe Game: ${daftarTipe[idx]}\nRingkasan: ${String(bab.penjelasan || "").slice(0, 450)}`)
     .join("\n\n");
 
-  const promptMinigame = `Buat 1 minigame interaktif singkat untuk MASING-MASING sub-bab materi "${dataMateri.judul}" (${dataMateri.bidang}) sesuai "tipe_game" yang ditugaskan. Gunakan 100% Bahasa Indonesia (jika memakai LaTeX $...$, WAJIB tulis backslash ganda seperti \\\\frac agar JSON valid).
+  const promptMinigame = `Kamu adalah desainer micro-learning interaktif untuk siswa SMA/UTBK di Indonesia.
+Berdasarkan materi "${dataMateri.judul}" (${dataMateri.bidang}):
+"""
+${konteksBersih.slice(0, 6500)}
+"""
+Buat 1 tantangan micro-game ringan untuk SETIAP sub-bab sesuai tipe game yang ditugaskan. Gunakan Bahasa Indonesia 100% (jika menulis LaTeX $...$ di dalam JSON, WAJIB gunakan backslash ganda seperti \\\\frac).
 
-SKEMA TIPE GAME:
-- Jika "tap_match": { "tipe_game": "tap_match", "instruksi": "...", "pasangan": [ { "kiri": "...", "kanan": "..." } ] } (3 pasang)
-- Jika "step_sequencer": { "tipe_game": "step_sequencer", "instruksi": "...", "langkah": ["Langkah 1", "Langkah 2", "Langkah 3", "Langkah 4"] }
-- Jika "bucket_sorter": { "tipe_game": "bucket_sorter", "instruksi": "...", "kategori_a": "Nama A", "kategori_b": "Nama B", "kartu": [ { "teks": "...", "kategori": "A" atau "B" } ] } (4 kartu)
-- Jika "fill_blanks": { "tipe_game": "fill_blanks", "instruksi": "...", "segmen": ["Teks awal ", " teks tengah ", " akhir."], "jawaban": ["isi1", "isi2"], "pengecoh": ["salah1", "salah2"] }
+Skema JSON tiap tipe game:
+- Jika "tap_match": { "tipe_game": "tap_match", "instruksi": "...", "pasangan": [ { "kiri": "...", "kanan": "..." } ] } (3-4 pasang)
+- Jika "step_sequencer": { "tipe_game": "step_sequencer", "instruksi": "...", "langkah": ["Langkah 1...", "Langkah 2...", "Langkah 3..."] } (3-4 langkah)
+- Jika "bucket_sorter": { "tipe_game": "bucket_sorter", "instruksi": "...", "kategori": ["Kategori A", "Kategori B"], "kartu": [ { "teks": "...", "kategori": "Kategori A" } ] } (4 kartu)
+- Jika "fill_blanks": { "tipe_game": "fill_blanks", "instruksi": "...", "segmen_teks": ["Teks awal ", " teks tengah ", " teks akhir."], "jawaban": ["kata1", "kata2"], "pengecoh": ["salah1", "salah2"] }
 - Jika "spot_hoax": { "tipe_game": "spot_hoax", "instruksi": "...", "pernyataan": [ { "teks": "...", "hoaks": false }, { "teks": "...", "hoaks": true }, { "teks": "...", "hoaks": false } ], "penjelasan_hoaks": "..." } (tepat 3 pernyataan: 2 false, 1 true)
 - Jika "formula_builder": { "tipe_game": "formula_builder", "instruksi": "...", "label_target": "...", "urutan_benar": ["blok1", "blok2", "blok3", "blok4"], "pengecoh": ["pengecoh1", "pengecoh2"] } (total 5-7 blok)
 - Jika "which_one": { "tipe_game": "which_one", "instruksi": "...", "pertanyaan": "...", "opsi_a": "...", "opsi_b": "...", "jawaban_benar": "A" atau "B", "penjelasan": "..." }
@@ -1062,29 +1033,24 @@ function buatStateAwalMinigame(mg) {
       };
     }
     case "formula_builder": {
-      const bank = fisherYatesShuffle([
+      const bank = acakTidakIdentik([
         ...mg.urutan_benar.map((txt, i) => ({ tokenId: `tok-${i}`, text: txt })),
         ...mg.pengecoh.map((txt, i) => ({ tokenId: `dec-${i}`, text: txt }))
       ]);
       return {
         completed: false,
-        bank,
         assembled: [],
+        bank,
         trayWrong: false
       };
     }
-    default: {
+    default:
       return {
         completed: false,
         chosen: null,
         wrongChoice: null
       };
-    }
   }
-}
-
-function formatTeksMinigameAman(str) {
-  return formatInlineMarkdownSafe(str);
 }
 
 function ulangMinigameSubbab(idx) {
@@ -1107,29 +1073,49 @@ function renderMinigameSubbab(idx) {
     minigameStateMap[idx] = buatStateAwalMinigame(mg);
   }
   const st = minigameStateMap[idx];
-  const meta = META_MINIGAME[mg.tipe_game] || META_MINIGAME.which_one;
+
+  const metaMap = {
+    tap_match: { ikon: "🔗", judul: "Tantangan Pasangkan Konsep" },
+    step_sequencer: { ikon: "🔢", judul: "Tantangan Urutkan Langkah" },
+    bucket_sorter: { ikon: "🗂️", judul: "Tantangan Pilah Kategori" },
+    fill_blanks: { ikon: "🧩", judul: "Tantangan Lengkapi Konsep" },
+    spot_hoax: { ikon: "🕵️", judul: "Tantangan Deteksi Miskonsepsi" },
+    formula_builder: { ikon: "🧮", judul: "Tantangan Rakit Rumus / Aturan" },
+    which_one: { ikon: "⚡", judul: "Cek Pemahaman Cepat" }
+  };
+  const meta = metaMap[mg.tipe_game] || metaMap.which_one;
 
   const successBannerHtml = st.completed
-    ? `<div class="mg-success-banner">🎉 Tantangan Sub-Bab Tuntas! Konsep bagian ini sudah terkunci.</div>`
+    ? `<div class="mg-success-banner">🏆 Mantap! Tantangan sub-bab ini berhasil dituntaskan.</div>`
     : "";
 
   let bodyHtml = "";
 
   if (mg.tipe_game === "tap_match") {
     const leftHtml = st.leftItems.map((item, pos) => {
-      const matched = st.matchedPairs.has(item.pairId);
-      const selected = st.selectedLeft === pos;
-      const wrong = st.wrongLeft === pos;
-      const cls = ["mg-match-item", matched ? "matched" : "", selected ? "selected" : "", wrong ? "mg-shake-wrong" : ""].filter(Boolean).join(" ");
-      return `<button type="button" class="${cls}" ${matched || st.completed ? "disabled" : ""} onclick="aksiTapMatch(${idx}, 'left', ${pos})">${formatTeksMinigameAman(item.text)}</button>`;
+      const isMatched = st.matchedPairs.has(item.pairId);
+      const isSelected = st.selectedLeft === pos;
+      const isWrong = st.wrongLeft === pos;
+      const cls = [
+        "mg-match-card",
+        isMatched ? "matched" : "",
+        isSelected ? "selected" : "",
+        isWrong ? "mg-shake-wrong" : ""
+      ].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" ${isMatched || st.completed ? "disabled" : ""} onclick="aksiTapMatch(${idx}, 'left', ${pos})">${formatTeksMinigameAman(item.text)}</button>`;
     }).join("");
 
     const rightHtml = st.rightItems.map((item, pos) => {
-      const matched = st.matchedPairs.has(item.pairId);
-      const selected = st.selectedRight === pos;
-      const wrong = st.wrongRight === pos;
-      const cls = ["mg-match-item", matched ? "matched" : "", selected ? "selected" : "", wrong ? "mg-shake-wrong" : ""].filter(Boolean).join(" ");
-      return `<button type="button" class="${cls}" ${matched || st.completed ? "disabled" : ""} onclick="aksiTapMatch(${idx}, 'right', ${pos})">${formatTeksMinigameAman(item.text)}</button>`;
+      const isMatched = st.matchedPairs.has(item.pairId);
+      const isSelected = st.selectedRight === pos;
+      const isWrong = st.wrongRight === pos;
+      const cls = [
+        "mg-match-card",
+        isMatched ? "matched" : "",
+        isSelected ? "selected" : "",
+        isWrong ? "mg-shake-wrong" : ""
+      ].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" ${isMatched || st.completed ? "disabled" : ""} onclick="aksiTapMatch(${idx}, 'right', ${pos})">${formatTeksMinigameAman(item.text)}</button>`;
     }).join("");
 
     bodyHtml = `
@@ -1140,13 +1126,17 @@ function renderMinigameSubbab(idx) {
     `;
   } else if (mg.tipe_game === "step_sequencer") {
     const cardsHtml = st.cards.map((card, pos) => {
-      const done = card.stepIdx < st.nextStep;
-      const wrong = st.wrongCardPos === pos;
-      const cls = ["mg-seq-card", done ? "done" : "", wrong ? "mg-shake-wrong" : ""].filter(Boolean).join(" ");
-      const badgeNum = done ? `${card.stepIdx + 1}` : "?";
+      const isDone = card.stepIdx < st.nextStep;
+      const isWrong = st.wrongCardPos === pos;
+      const cls = [
+        "mg-seq-card",
+        isDone ? "seq-done" : "",
+        isWrong ? "mg-shake-wrong" : ""
+      ].filter(Boolean).join(" ");
+      const numLabel = isDone ? String(card.stepIdx + 1) : "?";
       return `
-        <button type="button" class="${cls}" ${done || st.completed ? "disabled" : ""} onclick="aksiStepSequencer(${idx}, ${pos})">
-          <span class="mg-seq-num">${badgeNum}</span>
+        <button type="button" class="${cls}" ${isDone || st.completed ? "disabled" : ""} onclick="aksiStepSequencer(${idx}, ${pos})">
+          <span class="mg-seq-num">${numLabel}</span>
           <span>${formatTeksMinigameAman(card.text)}</span>
         </button>
       `;
@@ -1154,92 +1144,97 @@ function renderMinigameSubbab(idx) {
 
     bodyHtml = `<div class="mg-seq-list">${cardsHtml}</div>`;
   } else if (mg.tipe_game === "bucket_sorter") {
-    const activeCard = st.deck[st.cursor];
-    const cardCls = [
-      "mg-sorter-card",
-      st.cardStatus === "ok" ? "sort-ok" : "",
-      st.cardStatus === "wrong" ? "mg-shake-wrong" : ""
-    ].filter(Boolean).join(" ");
+    const currentCard = st.deck[st.cursor];
+    const [katA, katB] = mg.kategori;
+    if (st.completed || !currentCard) {
+      bodyHtml = `<div class="mg-explain-box">Seluruh ${st.deck.length} kartu berhasil dipilah ke kategori <strong>${formatTeksMinigameAman(katA)}</strong> dan <strong>${formatTeksMinigameAman(katB)}</strong>!</div>`;
+    } else {
+      const cardCls = [
+        "mg-sorter-card",
+        st.cardStatus === "ok" ? "card-ok" : "",
+        st.cardStatus === "wrong" ? "mg-shake-wrong" : ""
+      ].filter(Boolean).join(" ");
 
-    const cardContent = activeCard
-      ? `<div class="mg-sorter-counter">Kartu ${st.cursor + 1} dari ${st.deck.length}</div><div>${formatTeksMinigameAman(activeCard.teks)}</div>`
-      : `<div>Semua ${st.deck.length} kartu berhasil dipilah dengan tepat!</div>`;
-
-    const btnACls = ["mg-bucket-btn", st.wrongBtn === "A" ? "mg-shake-wrong" : ""].filter(Boolean).join(" ");
-    const btnBCls = ["mg-bucket-btn", st.wrongBtn === "B" ? "mg-shake-wrong" : ""].filter(Boolean).join(" ");
-
-    bodyHtml = `
-      <div class="${cardCls}">${cardContent}</div>
-      <div class="mg-bucket-actions">
-        <button type="button" class="${btnACls}" ${st.completed ? "disabled" : ""} onclick="aksiBucketSorter(${idx}, 'A')">⬅ ${formatTeksMinigameAman(mg.kategori_a)}</button>
-        <button type="button" class="${btnBCls}" ${st.completed ? "disabled" : ""} onclick="aksiBucketSorter(${idx}, 'B')">${formatTeksMinigameAman(mg.kategori_b)} ➡</button>
-      </div>
-    `;
+      bodyHtml = `
+        <div class="mg-sorter-stage">
+          <div style="font-size:11.5px;font-weight:800;color:var(--text-muted);margin-bottom:6px;">Kartu ${st.cursor + 1} dari ${st.deck.length}</div>
+          <div class="${cardCls}">${formatTeksMinigameAman(currentCard.teks)}</div>
+          <div class="mg-sorter-btns">
+            <button type="button" class="mg-bucket-btn ${st.wrongBtn === 0 ? "mg-shake-wrong" : ""}" onclick="aksiBucketSorter(${idx}, 0)">📥 ${formatTeksMinigameAman(katA)}</button>
+            <button type="button" class="mg-bucket-btn ${st.wrongBtn === 1 ? "mg-shake-wrong" : ""}" onclick="aksiBucketSorter(${idx}, 1)">📥 ${formatTeksMinigameAman(katB)}</button>
+          </div>
+        </div>
+      `;
+    }
   } else if (mg.tipe_game === "fill_blanks") {
     let sentenceHtml = "";
-    mg.segmen.forEach((seg, sIdx) => {
-      sentenceHtml += formatTeksMinigameAman(seg);
-      if (sIdx < mg.jawaban.length) {
-        const filled = st.slots[sIdx];
-        const isWrong = st.wrongSlots.has(sIdx);
+    const segs = mg.segmen_teks || [];
+    for (let i = 0; i < segs.length; i++) {
+      sentenceHtml += formatTeksMinigameAman(segs[i]);
+      if (i < st.slots.length) {
+        const filled = st.slots[i];
+        const isWrong = st.wrongSlots.has(i);
         const slotCls = [
           "mg-blank-slot",
           filled ? "filled" : "",
-          st.completed ? "slot-ok" : "",
+          st.completed ? "slot-done" : "",
           isWrong ? "mg-shake-wrong" : ""
         ].filter(Boolean).join(" ");
-        const label = filled ? formatTeksMinigameAman(filled.text) : `___ (${sIdx + 1})`;
-        sentenceHtml += `<button type="button" class="${slotCls}" ${!filled || st.completed ? "disabled" : ""} onclick="aksiKosongkanSlotBlanks(${idx}, ${sIdx})">${label}</button>`;
+        sentenceHtml += ` <button type="button" class="${slotCls}" ${st.completed ? "disabled" : ""} onclick="aksiFillBlanksKosongkanSlot(${idx}, ${i})">${filled ? formatTeksMinigameAman(filled.text) : "______"}</button> `;
       }
-    });
+    }
 
-    const usedChipIds = new Set(st.slots.filter(Boolean).map(s => s.chipId));
-    const poolHtml = st.pool.map(chip => {
-      const isUsed = usedChipIds.has(chip.chipId);
-      const cls = ["mg-word-chip", isUsed ? "used" : ""].filter(Boolean).join(" ");
-      return `<button type="button" class="${cls}" ${isUsed || st.completed ? "disabled" : ""} onclick="aksiFillBlanks(${idx}, '${chip.chipId}')">${formatTeksMinigameAman(chip.text)}</button>`;
+    const usedIds = new Set(st.slots.filter(Boolean).map(s => s.chipId));
+    const chipsHtml = st.pool.map(chip => {
+      const used = usedIds.has(chip.chipId);
+      return `<button type="button" class="mg-word-chip" ${used || st.completed ? "disabled" : ""} onclick="aksiFillBlanksPilihChip(${idx}, '${chip.chipId}')">${formatTeksMinigameAman(chip.text)}</button>`;
     }).join("");
 
     bodyHtml = `
-      <div class="mg-blank-sentence">${sentenceHtml}</div>
-      <div class="mg-chips-pool">${poolHtml}</div>
+      <div class="mg-blanks-sentence">${sentenceHtml}</div>
+      <div class="mg-chips-pool">${chipsHtml}</div>
     `;
   } else if (mg.tipe_game === "spot_hoax") {
-    const itemsHtml = st.items.map(it => {
-      const isHoaxRevealed = st.completed && it.hoaks;
-      const isTrueRevealed = st.completed && !it.hoaks;
-      const isWrongClick = st.wrongItemId === it.id;
+    const listHtml = st.items.map(item => {
+      const isCaught = st.completed && item.hoaks;
+      const isFact = st.completed && !item.hoaks;
+      const isWrong = st.wrongItemId === item.id;
       const cls = [
-        "mg-hoax-item",
-        isHoaxRevealed ? "hoax-found" : "",
-        isTrueRevealed ? "truth-verified" : "",
-        isWrongClick ? "mg-shake-wrong" : ""
+        "mg-hoax-card",
+        isCaught ? "hoax-caught" : "",
+        isFact ? "fact-revealed" : "",
+        isWrong ? "mg-shake-wrong" : ""
       ].filter(Boolean).join(" ");
-      return `<button type="button" class="${cls}" ${st.completed ? "disabled" : ""} onclick="aksiSpotHoax(${idx}, ${it.id})">${formatTeksMinigameAman(it.teks)}</button>`;
+      const badge = isCaught ? "✅ KELIRU" : isFact ? "Fakta" : "Ketuk jika keliru";
+      return `
+        <button type="button" class="${cls}" ${st.completed ? "disabled" : ""} onclick="aksiSpotHoax(${idx}, ${item.id})">
+          <span>${formatTeksMinigameAman(item.teks)}</span>
+          <span style="font-size:11px;font-weight:800;white-space:nowrap;">${badge}</span>
+        </button>
+      `;
     }).join("");
 
     const expHtml = st.completed && mg.penjelasan_hoaks
-      ? `<div class="mg-feedback-note">💡 ${formatTeksMinigameAman(mg.penjelasan_hoaks)}</div>`
+      ? `<div class="mg-explain-box">💡 <strong>Penjelasan:</strong> ${formatTeksMinigameAman(mg.penjelasan_hoaks)}</div>`
       : "";
 
-    bodyHtml = `<div class="mg-hoax-list">${itemsHtml}</div>${expHtml}`;
+    bodyHtml = `<div class="mg-hoax-list">${listHtml}</div>${expHtml}`;
   } else if (mg.tipe_game === "formula_builder") {
-    const assembledHtml = st.assembled.length > 0
-      ? st.assembled.map((tok, pos) =>
-          `<button type="button" class="mg-built-token" ${st.completed ? "disabled" : ""} onclick="aksiHapusBlokBuilder(${idx}, ${pos})">${formatTeksMinigameAman(tok.text)}</button>`
-        ).join("")
-      : `<span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">Ketuk blok di bawah untuk menyusun...</span>`;
+    const assembledHtml = st.assembled.length === 0
+      ? `<span class="mg-builder-placeholder">Ketuk blok di bawah secara berurutan untuk menyusun rumus...</span>`
+      : st.assembled.map((tok, pos) => `
+          <button type="button" class="mg-builder-token" ${st.completed ? "disabled" : ""} onclick="aksiFormulaBuilderHapus(${idx}, ${pos})">${formatTeksMinigameAman(tok.text)}</button>
+        `).join("");
 
-    const usedTokenIds = new Set(st.assembled.map(t => t.tokenId));
+    const usedTokIds = new Set(st.assembled.map(t => t.tokenId));
     const bankHtml = st.bank.map(tok => {
-      const isUsed = usedTokenIds.has(tok.tokenId);
-      const cls = ["mg-word-chip", isUsed ? "used" : ""].filter(Boolean).join(" ");
-      return `<button type="button" class="${cls}" ${isUsed || st.completed ? "disabled" : ""} onclick="aksiFormulaBuilder(${idx}, '${tok.tokenId}')">${formatTeksMinigameAman(tok.text)}</button>`;
+      const used = usedTokIds.has(tok.tokenId);
+      return `<button type="button" class="mg-word-chip" ${used || st.completed ? "disabled" : ""} onclick="aksiFormulaBuilderPilih(${idx}, '${tok.tokenId}')">${formatTeksMinigameAman(tok.text)}</button>`;
     }).join("");
 
     const trayCls = [
       "mg-builder-tray",
-      st.completed ? "tray-ok" : "",
+      st.completed ? "tray-done" : "",
       st.trayWrong ? "mg-shake-wrong" : ""
     ].filter(Boolean).join(" ");
 
@@ -1250,22 +1245,24 @@ function renderMinigameSubbab(idx) {
     `;
   } else {
     const clsA = [
-      "mg-which-btn",
+      "mg-which-card",
       st.completed && mg.jawaban_benar === "A" ? "which-correct" : "",
+      st.completed && mg.jawaban_benar !== "A" ? "which-dimmed" : "",
       st.wrongChoice === "A" ? "mg-shake-wrong" : ""
     ].filter(Boolean).join(" ");
     const clsB = [
-      "mg-which-btn",
+      "mg-which-card",
       st.completed && mg.jawaban_benar === "B" ? "which-correct" : "",
+      st.completed && mg.jawaban_benar !== "B" ? "which-dimmed" : "",
       st.wrongChoice === "B" ? "mg-shake-wrong" : ""
     ].filter(Boolean).join(" ");
 
     const expWhichHtml = st.completed && mg.penjelasan
-      ? `<div class="mg-feedback-note">${formatTeksMinigameAman(mg.penjelasan)}</div>`
+      ? `<div class="mg-explain-box">💡 ${formatTeksMinigameAman(mg.penjelasan)}</div>`
       : "";
 
     bodyHtml = `
-      <div class="mg-which-q">${formatTeksMinigameAman(mg.pertanyaan)}</div>
+      <div class="mg-which-question">${formatTeksMinigameAman(mg.pertanyaan)}</div>
       <div class="mg-which-grid">
         <button type="button" class="${clsA}" ${st.completed ? "disabled" : ""} onclick="aksiWhichOne(${idx}, 'A')">${formatTeksMinigameAman(mg.opsi_a)}</button>
         <button type="button" class="${clsB}" ${st.completed ? "disabled" : ""} onclick="aksiWhichOne(${idx}, 'B')">${formatTeksMinigameAman(mg.opsi_b)}</button>
@@ -1357,31 +1354,30 @@ function aksiStepSequencer(idx, pos) {
   }
 }
 
-function aksiBucketSorter(idx, kategoriDipilih) {
+function aksiBucketSorter(idx, katIdx) {
   const mg = minigameSubbabList[idx];
   const st = minigameStateMap[idx];
-  if (!mg || !st || st.completed || st.wrongBtn !== null) return;
+  if (!mg || !st || st.completed || st.cardStatus !== "idle") return;
 
-  const activeCard = st.deck[st.cursor];
-  if (!activeCard) return;
+  const currentCard = st.deck[st.cursor];
+  const chosenKat = mg.kategori[katIdx];
+  if (!currentCard) return;
 
-  if (activeCard.kategori === kategoriDipilih) {
-    st.cursor += 1;
+  if (currentCard.kategori === chosenKat) {
     st.cardStatus = "ok";
-    if (st.cursor >= st.deck.length) {
-      st.completed = true;
-      tandaiMinigameTuntas(idx);
+    renderMinigameSubbab(idx);
+    setTimeout(() => {
+      st.cursor += 1;
+      st.cardStatus = "idle";
+      if (st.cursor >= st.deck.length) {
+        st.completed = true;
+        tandaiMinigameTuntas(idx);
+      }
       renderMinigameSubbab(idx);
-    } else {
-      renderMinigameSubbab(idx);
-      setTimeout(() => {
-        st.cardStatus = "idle";
-        renderMinigameSubbab(idx);
-      }, 280);
-    }
+    }, 260);
   } else {
     st.cardStatus = "wrong";
-    st.wrongBtn = kategoriDipilih;
+    st.wrongBtn = katIdx;
     renderMinigameSubbab(idx);
     setTimeout(() => {
       st.cardStatus = "idle";
@@ -1391,40 +1387,33 @@ function aksiBucketSorter(idx, kategoriDipilih) {
   }
 }
 
-function aksiFillBlanks(idx, chipId) {
+function aksiFillBlanksPilihChip(idx, chipId) {
   const mg = minigameSubbabList[idx];
   const st = minigameStateMap[idx];
   if (!mg || !st || st.completed) return;
 
-  const chip = st.pool.find(c => c.chipId === chipId);
-  if (!chip) return;
-  if (st.slots.some(s => s && s.chipId === chipId)) return;
-
   const emptySlotIdx = st.slots.findIndex(s => s === null);
   if (emptySlotIdx === -1) return;
+
+  const chip = st.pool.find(c => c.chipId === chipId);
+  if (!chip) return;
 
   st.slots[emptySlotIdx] = chip;
   st.wrongSlots.delete(emptySlotIdx);
 
   if (st.slots.every(s => s !== null)) {
-    const salahIdxList = [];
-    st.slots.forEach((s, sIdx) => {
-      if (s.text !== mg.jawaban[sIdx]) {
-        salahIdxList.push(sIdx);
-      }
-    });
-
-    if (salahIdxList.length === 0) {
+    const semuaBenar = st.slots.every((slot, i) => slot.text === mg.jawaban[i]);
+    if (semuaBenar) {
       st.completed = true;
       tandaiMinigameTuntas(idx);
       renderMinigameSubbab(idx);
     } else {
-      st.wrongSlots = new Set(salahIdxList);
+      st.slots.forEach((slot, i) => {
+        if (slot.text !== mg.jawaban[i]) st.wrongSlots.add(i);
+      });
       renderMinigameSubbab(idx);
       setTimeout(() => {
-        salahIdxList.forEach(sIdx => {
-          st.slots[sIdx] = null;
-        });
+        st.slots = st.slots.map((slot, i) => (slot.text === mg.jawaban[i] ? slot : null));
         st.wrongSlots.clear();
         renderMinigameSubbab(idx);
       }, 520);
@@ -1435,14 +1424,12 @@ function aksiFillBlanks(idx, chipId) {
   renderMinigameSubbab(idx);
 }
 
-function aksiKosongkanSlotBlanks(idx, slotIdx) {
+function aksiFillBlanksKosongkanSlot(idx, slotIdx) {
   const st = minigameStateMap[idx];
   if (!st || st.completed) return;
-  if (slotIdx >= 0 && slotIdx < st.slots.length) {
-    st.slots[slotIdx] = null;
-    st.wrongSlots.delete(slotIdx);
-    renderMinigameSubbab(idx);
-  }
+  st.slots[slotIdx] = null;
+  st.wrongSlots.delete(slotIdx);
+  renderMinigameSubbab(idx);
 }
 
 function aksiSpotHoax(idx, itemId) {
@@ -1467,20 +1454,19 @@ function aksiSpotHoax(idx, itemId) {
   }
 }
 
-function aksiFormulaBuilder(idx, tokenId) {
+function aksiFormulaBuilderPilih(idx, tokenId) {
   const mg = minigameSubbabList[idx];
   const st = minigameStateMap[idx];
   if (!mg || !st || st.completed || st.trayWrong) return;
 
-  const token = st.bank.find(t => t.tokenId === tokenId);
-  if (!token) return;
-  if (st.assembled.some(t => t.tokenId === tokenId)) return;
+  const tok = st.bank.find(t => t.tokenId === tokenId);
+  if (!tok) return;
 
-  st.assembled.push(token);
+  st.assembled.push(tok);
 
   if (st.assembled.length >= mg.urutan_benar.length) {
-    const benarSemua = st.assembled.every((t, i) => t.text === mg.urutan_benar[i]);
-    if (benarSemua) {
+    const cocok = st.assembled.every((t, i) => t.text === mg.urutan_benar[i]);
+    if (cocok) {
       st.completed = true;
       tandaiMinigameTuntas(idx);
       renderMinigameSubbab(idx);
@@ -1488,7 +1474,7 @@ function aksiFormulaBuilder(idx, tokenId) {
       st.trayWrong = true;
       renderMinigameSubbab(idx);
       setTimeout(() => {
-        st.assembled = st.assembled.filter((t, i) => t.text === mg.urutan_benar[i]);
+        st.assembled = [];
         st.trayWrong = false;
         renderMinigameSubbab(idx);
       }, 520);
@@ -1499,13 +1485,11 @@ function aksiFormulaBuilder(idx, tokenId) {
   renderMinigameSubbab(idx);
 }
 
-function aksiHapusBlokBuilder(idx, pos) {
+function aksiFormulaBuilderHapus(idx, pos) {
   const st = minigameStateMap[idx];
-  if (!st || st.completed || st.trayWrong) return;
-  if (pos >= 0 && pos < st.assembled.length) {
-    st.assembled.splice(pos, 1);
-    renderMinigameSubbab(idx);
-  }
+  if (!st || st.completed) return;
+  st.assembled.splice(pos, 1);
+  renderMinigameSubbab(idx);
 }
 
 function aksiWhichOne(idx, pilihan) {
@@ -1827,20 +1811,26 @@ function adaptDualArchitecturePayload(raw) {
   const normalized = normalizeWebbelPayload(raw);
   const toText = value => (value == null ? "" : String(value));
 
-  const formulas = (normalized.formulas || []).map(f => ({
-    nama: toText(f.name || "Rumus"),
-    rumus_latex: normalisasiLatexRumus(toText(f.formula)),
-    turunan: toText(f.turunan || ""),
-    simbol: (f.variables || []).map(v => {
-      if (typeof v === "string") return { simbol: "", arti: v };
-      const unitSuffix = v.unit ? ` (${v.unit})` : "";
-      return {
-        simbol: toText(v.symbol || v.simbol || v.name || ""),
-        arti: toText(v.meaning || v.arti || v.description || v.value || "") + unitSuffix
-      };
-    }),
-    kapan_dipakai: toText(f.description || "Gunakan sesuai variabel yang diketahui pada soal.")
-  }));
+  const formulas = (normalized.formulas || []).map(f => {
+    const parsedRumus = sanitasiDanEkstrakRumus(toText(f.formula));
+    const descAsli = toText(f.description || "");
+    const gabungKeterangan = [parsedRumus.catatanPrefix, descAsli].filter(Boolean).join(" — ");
+    return {
+      nama: toText(f.name || "Rumus"),
+      rumus_latex: parsedRumus.latex,
+      catatan_prefix: parsedRumus.catatanPrefix,
+      turunan: toText(f.turunan || ""),
+      simbol: (f.variables || []).map(v => {
+        if (typeof v === "string") return { simbol: "", arti: v };
+        const unitSuffix = v.unit ? ` (${v.unit})` : "";
+        return {
+          simbol: toText(v.symbol || v.simbol || v.name || ""),
+          arti: toText(v.meaning || v.arti || v.description || v.value || "") + unitSuffix
+        };
+      }),
+      kapan_dipakai: gabungKeterangan || "Gunakan sesuai variabel yang diketahui pada soal."
+    };
+  });
 
   const definitions = (normalized.definitions || []).map(d => ({
     istilah: toText(d.term || d.istilah || d.name || d.title || ""),
@@ -1886,7 +1876,6 @@ function adaptDualArchitecturePayload(raw) {
     penjelasan: toText(chapter.contentHTML || "")
   }));
 
-  // Tambahkan sub-bab penutup diagnostik v4.0 jika tersedia
   let closingHtml = "";
   if (normalized.formulaCheatSheetLine?.formulas_compact) {
     closingHtml += `
@@ -1962,7 +1951,7 @@ function adaptDualArchitecturePayload(raw) {
 function tampilkanRuangBelajar(data) {
   data = adaptDualArchitecturePayload(data);
   materiAktif = data;
-  daftarSoal = data.kuis || [];
+  daftarSoal = Array.isArray(data.kuis) ? data.kuis : [];
   indexSoalAktif = 0;
   jawabanUser = {};
   riwayatChatTutor = [
@@ -1972,254 +1961,381 @@ function tampilkanRuangBelajar(data) {
     }
   ];
 
-  document.getElementById("ws-subject").innerText = bersihkanNoiseDanTag(data.bidang || "Umum");
-  document.getElementById("ws-title").innerText = bersihkanNoiseDanTag(data.judul || "Ruang Belajar");
-  document.getElementById("quiz-count-badge").innerText = daftarSoal.length;
+  const cleanText = typeof bersihkanNoiseDanTag === "function"
+    ? bersihkanNoiseDanTag
+    : (val => String(val || "").trim());
+
+  const subjEl = document.getElementById("ws-subject");
+  const titleEl = document.getElementById("ws-title");
+  const quizBadgeEl = document.getElementById("quiz-count-badge");
+  if (subjEl) subjEl.innerText = cleanText(data.bidang || "Umum");
+  if (titleEl) titleEl.innerText = cleanText(data.judul || "Ruang Belajar");
+  if (quizBadgeEl) quizBadgeEl.innerText = daftarSoal.length;
 
   // 1. Ringkasan Utama
-  const summaryEl = document.getElementById("exec-summary-content");
-  const rawSummary = String(data.ringkasan_eksekutif || "");
-  if (/<div\b/i.test(rawSummary)) {
-    summaryEl.innerHTML = rawSummary;
-    renderKaTeXSafe(summaryEl);
-  } else {
-    renderKontenDenganMath(rawSummary, summaryEl, false);
+  try {
+    const summaryEl = document.getElementById("exec-summary-content");
+    if (summaryEl) {
+      const rawSummary = String(data.ringkasan_eksekutif || "");
+      if (/<div\b/i.test(rawSummary)) {
+        summaryEl.innerHTML = rawSummary;
+        renderKaTeXSafe(summaryEl);
+      } else if (typeof renderKontenDenganMath === "function") {
+        renderKontenDenganMath(rawSummary, summaryEl, false);
+      } else {
+        summaryEl.innerHTML = formatInlineMarkdownSafe(rawSummary);
+        renderKaTeXSafe(summaryEl);
+      }
+    }
+  } catch (err) {
+    console.warn("Render ringkasan utama:", err);
   }
 
-  // 2. Papan Rumus Utama
-  const formulasWrapper = document.getElementById("formulas-showcase-wrapper");
-  const listRumus = Array.isArray(data.rumus_utama) ? data.rumus_utama : [];
-  if (listRumus.length > 0) {
-    const cardsHtml = listRumus.map((r, idx) => {
-      const cleanLatex = normalisasiLatexRumus(r.rumus_latex || "");
-      const simbolTags = (r.simbol || [])
-        .map(s => `<span class="symbol-tag">${formatInlineMathSafe(s.simbol)}: ${formatInlineMathSafe(s.arti)}</span>`)
-        .join("");
+  // 2. Papan Rumus Utama (Kotak Hero Rumus + Chip Keterangan Variabel)
+  const rawListRumus = Array.isArray(data.rumus_utama) ? data.rumus_utama : [];
+  const listRumus = rawListRumus.map(r => {
+    const parsed = sanitasiDanEkstrakRumus(r.rumus_latex || "");
+    const rawSimbol = Array.isArray(r.simbol) && r.simbol.length > 0
+      ? r.simbol
+      : deteksiSimbolOtomatisDariLatex(parsed.latex);
+    const simbolBersih = rawSimbol
+      .map(s => {
+        if (typeof s === "string") {
+          const idxSep = s.indexOf(":");
+          if (idxSep !== -1) {
+            return { simbol: s.slice(0, idxSep).trim(), arti: s.slice(idxSep + 1).trim() };
+          }
+          return { simbol: "", arti: s.trim() };
+        }
+        return {
+          simbol: String(s?.simbol || s?.symbol || "").trim(),
+          arti: String(s?.arti || s?.meaning || "").trim()
+        };
+      })
+      .filter(s => s.simbol || s.arti);
 
-      return `
-        <div class="formula-card">
-          <div class="formula-card-top">
-            <span class="formula-name">${idx + 1}. ${r.nama}</span>
-            <button type="button" class="btn-visual-formula" onclick="bukaVisualisasiRumusTertentu(${idx})">
-              🎬 Visualisasikan
-            </button>
+    const catatanGabungan = [parsed.catatanPrefix, r.kapan_dipakai]
+      .filter(Boolean)
+      .filter((v, idx, arr) => arr.indexOf(v) === idx)
+      .join(" — ");
+
+    return {
+      ...r,
+      nama: cleanText(r.nama || "Rumus Utama"),
+      rumus_latex: parsed.latex,
+      catatan_prefix: parsed.catatanPrefix,
+      simbol: simbolBersih,
+      kapan_dipakai: catatanGabungan || "Gunakan sesuai variabel yang diketahui pada soal."
+    };
+  });
+  data.rumus_utama = listRumus;
+
+  try {
+    const formulasWrapper = document.getElementById("formulas-showcase-wrapper");
+    if (formulasWrapper) {
+      if (listRumus.length > 0) {
+        const cardsHtml = listRumus.map((r, idx) => {
+          const heroMathHtml = renderRumusDisplayAman(r.rumus_latex);
+
+          const simbolChips = r.simbol.map(s => {
+            const symLabel = s.simbol
+              ? `<span class="formula-symbol-key">${formatInlineMarkdownSafe(s.simbol.includes("$") ? s.simbol : `$${s.simbol}$`)}</span>`
+              : "";
+            const artiLabel = formatInlineMarkdownSafe(s.arti);
+            return `<span class="formula-symbol-chip">${symLabel}<span>${artiLabel}</span></span>`;
+          }).join("");
+
+          const simbolSectionHtml = simbolChips
+            ? `<div>
+                 <div style="font-size:11px;font-weight:800;letter-spacing:0.4px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Keterangan Simbol & Variabel</div>
+                 <div class="formula-symbols-grid">${simbolChips}</div>
+               </div>`
+            : "";
+
+          const turunanHtml = r.turunan
+            ? `<div class="formula-variants-box"><strong>Variasi & Turunan Rumus</strong>${formatInlineMarkdownSafe(r.turunan)}</div>`
+            : "";
+
+          const usageHtml = r.kapan_dipakai
+            ? `<div class="formula-usage-note"><span>💡</span><span>${formatInlineMarkdownSafe(r.kapan_dipakai)}</span></div>`
+            : "";
+
+          return `
+            <div class="formula-hero-card">
+              <div class="formula-hero-header">
+                <span class="formula-hero-title">
+                  <span class="formula-index-pill">${idx + 1}</span>
+                  <span>${formatInlineMarkdownSafe(r.nama)}</span>
+                </span>
+                <button type="button" class="btn-visual-formula" onclick="bukaVisualisasiRumusTertentu(${idx})">
+                  🎬 Visualisasikan
+                </button>
+              </div>
+              <div class="formula-hero-wrap">
+                <div class="formula-hero-math">${heroMathHtml}</div>
+              </div>
+              <div class="formula-hero-body">
+                ${simbolSectionHtml}
+                ${turunanHtml}
+                ${usageHtml}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        formulasWrapper.innerHTML = `
+          <div class="formulas-section">
+            <div class="section-header-label">📐 Papan Rumus Utama (${listRumus.length})</div>
+            <div class="formulas-grid">${cardsHtml}</div>
           </div>
-          <div class="formula-math-display">$$${cleanLatex}$$</div>
-          ${r.turunan ? `<div class="formula-derivation"><strong>Bentuk Turunan / Variasi:</strong> ${formatInlineMathSafe(r.turunan)}</div>` : ""}
-          ${simbolTags ? `<div class="formula-symbols">${simbolTags}</div>` : ""}
-          ${r.kapan_dipakai ? `<div class="formula-usage">💡 <strong>Kapan dipakai:</strong> ${formatInlineMathSafe(r.kapan_dipakai)}</div>` : ""}
-        </div>
-      `;
-    }).join("");
-
-    formulasWrapper.innerHTML = `
-      <div class="formulas-section">
-        <div class="section-heading-clean" style="color:var(--blue-primary);">📐 Papan Rumus Utama (${listRumus.length} Rumus)</div>
-        <div class="formulas-grid">${cardsHtml}</div>
-      </div>
-    `;
-    renderKaTeXSafe(formulasWrapper);
-  } else {
-    formulasWrapper.innerHTML = "";
+        `;
+        renderKaTeXSafe(formulasWrapper);
+      } else {
+        formulasWrapper.innerHTML = "";
+      }
+    }
+  } catch (err) {
+    console.warn("Render papan rumus:", err);
   }
 
-  // 3. Istilah & Konsep Penting
-  const defWrapper = document.getElementById("definitions-wrapper");
-  const listDef = Array.isArray(data.definisi_kunci) ? data.definisi_kunci : [];
-  if (listDef.length > 0) {
-    const defCards = listDef.map(d => `
-      <div class="def-card">
-        <strong>${d.istilah}</strong>
-        <span>${d.definisi}</span>
-      </div>
-    `).join("");
-    defWrapper.innerHTML = `
-      <div class="definitions-section">
-        <div class="section-heading-clean">📌 Istilah & Konsep Penting</div>
-        <div class="def-grid">${defCards}</div>
-      </div>
-    `;
-    renderKaTeXSafe(defWrapper);
-  } else {
-    defWrapper.innerHTML = "";
+  // 3. Istilah & Definisi Kunci
+  try {
+    const defWrapper = document.getElementById("definitions-wrapper");
+    const listDef = Array.isArray(data.definisi_kunci) ? data.definisi_kunci : [];
+    if (defWrapper) {
+      if (listDef.length > 0) {
+        const defCards = listDef.map(d => `
+          <div class="def-card">
+            <div class="def-term">${formatInlineMarkdownSafe(d.istilah || "")}</div>
+            <div class="def-desc">${formatInlineMarkdownSafe(d.definisi || "")}</div>
+          </div>
+        `).join("");
+        defWrapper.innerHTML = `
+          <div class="definitions-section">
+            <div class="section-header-label">📌 Istilah & Konsep Penting (${listDef.length})</div>
+            <div class="def-grid">${defCards}</div>
+          </div>
+        `;
+        renderKaTeXSafe(defWrapper);
+      } else {
+        defWrapper.innerHTML = "";
+      }
+    }
+  } catch (err) {
+    console.warn("Render definisi kunci:", err);
   }
 
-  // 4. Laci Sub-Bab & Minigame Sub-Bab
-  const toolbarWrapper = document.getElementById("chapters-toolbar-wrapper");
+  // 4. Laci Sub-Bab Materi + Minigame
+  const daftarBab = Array.isArray(data.bab_materi) ? data.bab_materi : [];
+  const chaptersToolbar = document.getElementById("chapters-toolbar-wrapper");
   const chaptersEl = document.getElementById("chapters-container");
-  chaptersEl.innerHTML = "";
 
-  const daftarBab = Array.isArray(data.bab_materi) && data.bab_materi.length > 0
-    ? data.bab_materi
-    : [{ subjudul: data.judul || "Materi Utama", penjelasan: data.ringkasan_eksekutif || "" }];
+  try {
+    const daftarTipeMg = daftarBab.map((bab, idx) => pilihTipeMinigameOtomatis(bab, idx, data.bidang));
+    const rawMgList = Array.isArray(data.minigame_subbab) ? data.minigame_subbab : [];
+    minigameSubbabList = daftarBab.map((bab, idx) => {
+      if (rawMgList[idx] === null && idx === daftarBab.length - 1 && /Rangkuman Strategis/i.test(bab.subjudul || "")) {
+        return null;
+      }
+      return validasiDanNormalisasiItemMinigame(rawMgList[idx], daftarTipeMg[idx], bab, idx, data);
+    });
+    minigameTuntasSet = new Set();
+    minigameStateMap = {};
 
-  const rawMinigames = Array.isArray(data.minigame_subbab) ? data.minigame_subbab : [];
-  const tipeShuffleBag = bagiTipeMinigameShuffleBag(daftarBab.length);
-  minigameSubbabList = daftarBab.map((bab, idx) =>
-    validasiDanNormalisasiItemMinigame(rawMinigames[idx], tipeShuffleBag[idx] || "which_one", bab, idx, data)
-  );
-  data.minigame_subbab = minigameSubbabList;
-  minigameTuntasSet = new Set();
-  minigameStateMap = {};
-
-  if (daftarBab.length >= 1) {
-    const bulkBtnsHtml = daftarBab.length >= 2
-      ? `<button type="button" class="btn-drawer-bulk" onclick="aturSemuaLaciSubbab(false)">Buka Semua</button>
-         <button type="button" class="btn-drawer-bulk" onclick="aturSemuaLaciSubbab(true)">Tutup Semua</button>`
-      : "";
-    toolbarWrapper.innerHTML = `
-      <div class="chapters-toolbar">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="chapters-toolbar-label">📑 Daftar Sub-Bab (${daftarBab.length} bagian)</span>
-          <span id="minigame-progress-pill" class="minigame-progress-pill">🎮 Tantangan: 0 / ${daftarBab.length} Tuntas</span>
-        </div>
-        ${bulkBtnsHtml ? `<div class="chapters-toolbar-actions">${bulkBtnsHtml}</div>` : ""}
-      </div>
-    `;
-  } else {
-    toolbarWrapper.innerHTML = "";
-  }
-
-  daftarBab.forEach((bab, idx) => {
-    const card = document.createElement("div");
-    card.className = "chapter-card";
-    card.id = `chapter-card-${idx}`;
-    const teksBersihBab = bersihkanNoiseDanTag(bab.penjelasan || "");
-    card.innerHTML = `
-      <button type="button" class="chapter-header-btn" aria-expanded="true" onclick="toggleLaciSubbab(${idx})">
-        <div class="chapter-header-left">
-          <span class="chapter-num">${idx + 1}</span>
-          <div class="chapter-title-wrap">
-            <span class="chapter-title-text">${bersihkanNoiseDanTag(bab.subjudul)}</span>
-            <span class="chapter-collapsed-hint">✓ Selesai dibaca • Ketuk untuk membuka kembali</span>
-          </div>
-        </div>
-        <span class="chapter-chevron" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="6 9 12 15 18 9"></polyline>
-          </svg>
-        </span>
-      </button>
-      <div class="chapter-drawer-body">
-        <div class="chapter-drawer-inner">
-          <div class="chapter-drawer-content">
-            <div class="chapter-body"></div>
-            <div class="subbab-minigame-box" id="minigame-box-${idx}"></div>
-            <div class="chapter-drawer-footer">
-              <button type="button" class="btn-close-drawer" onclick="tutupLaciDariBawah(${idx})">
-                ↑ Selesai & Tutup Sub-Bab Ini
-              </button>
+    if (chaptersToolbar) {
+      if (daftarBab.length > 0) {
+        chaptersToolbar.innerHTML = `
+          <div class="chapters-toolbar">
+            <span class="chapters-toolbar-title">📚 Uraian Sub-Bab (${daftarBab.length})</span>
+            <div class="chapters-toolbar-actions">
+              <span id="minigame-progress-pill" class="minigame-progress-pill">🎮 Tantangan: 0 / ${minigameSubbabList.filter(Boolean).length} Tuntas</span>
+              <button type="button" class="btn-chapter-bulk" onclick="aturSemuaLaciSubbab(false)">Buka Semua</button>
+              <button type="button" class="btn-chapter-bulk" onclick="aturSemuaLaciSubbab(true)">Tutup Semua</button>
             </div>
           </div>
-        </div>
-      </div>
-    `;
-    const bodyTarget = card.querySelector(".chapter-body");
-    if (/<div\b/i.test(teksBersihBab)) {
-      bodyTarget.innerHTML = teksBersihBab;
-      renderKaTeXSafe(bodyTarget);
-    } else {
-      renderKontenDenganMath(teksBersihBab, bodyTarget, false);
+        `;
+      } else {
+        chaptersToolbar.innerHTML = "";
+      }
     }
-    chaptersEl.appendChild(card);
-    renderMinigameSubbab(idx);
-  });
-  updateProgresMinigameToolbar();
+
+    if (chaptersEl) {
+      chaptersEl.innerHTML = "";
+      daftarBab.forEach((bab, idx) => {
+        const card = document.createElement("div");
+        card.className = "chapter-card";
+        card.id = `chapter-card-${idx}`;
+        const teksBersihBab = String(bab.penjelasan || "");
+        const punyaMinigame = Boolean(minigameSubbabList[idx]);
+
+        card.innerHTML = `
+          <button type="button" class="chapter-header-btn" aria-expanded="true" onclick="toggleLaciSubbab(${idx})">
+            <span class="chapter-number-badge">${idx + 1}</span>
+            <div class="chapter-title-wrap">
+              <span class="chapter-title-text">${formatInlineMarkdownSafe(bab.subjudul || `Sub-Bab ${idx + 1}`)}</span>
+              <span class="chapter-collapsed-hint">${punyaMinigame ? "🎮 Termasuk tantangan cepat • Ketuk untuk membuka" : "Ketuk untuk membuka uraian"}</span>
+            </div>
+            <span class="chapter-chevron" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </span>
+          </button>
+          <div class="chapter-drawer-body">
+            <div class="chapter-drawer-inner">
+              <div class="chapter-drawer-content">
+                <div class="chapter-body"></div>
+                ${punyaMinigame ? `<div class="subbab-minigame-box" id="minigame-box-${idx}"></div>` : ""}
+                <div class="chapter-drawer-footer">
+                  <button type="button" class="btn-close-drawer" onclick="tutupLaciDariBawah(${idx})">
+                    ↑ Selesai & Tutup Sub-Bab Ini
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        const bodyTarget = card.querySelector(".chapter-body");
+        if (/<div\b/i.test(teksBersihBab)) {
+          bodyTarget.innerHTML = teksBersihBab;
+          renderKaTeXSafe(bodyTarget);
+        } else if (typeof renderKontenDenganMath === "function") {
+          renderKontenDenganMath(teksBersihBab, bodyTarget, false);
+        } else {
+          bodyTarget.innerHTML = formatInlineMarkdownSafe(teksBersihBab);
+          renderKaTeXSafe(bodyTarget);
+        }
+        chaptersEl.appendChild(card);
+        if (punyaMinigame) {
+          renderMinigameSubbab(idx);
+        }
+      });
+      updateProgresMinigameToolbar();
+      renderKaTeXSafe(chaptersEl);
+    }
+  } catch (err) {
+    console.warn("Render sub-bab materi:", err);
+  }
 
   // 5. Visual & Animasi Interaktif
-  const visualObj = (data.visual_interaktif && Array.isArray(data.visual_interaktif.tahapan) && data.visual_interaktif.tahapan.length > 0)
-    ? data.visual_interaktif
-    : bangunFallbackVisualDariMateri(data);
-  data.visual_interaktif = visualObj;
-  mulaiMesinVisual(visualObj, listRumus);
+  try {
+    const visualObj = (data.visual_interaktif && Array.isArray(data.visual_interaktif.tahapan) && data.visual_interaktif.tahapan.length > 0)
+      ? data.visual_interaktif
+      : bangunFallbackVisualDariMateri(data);
+    data.visual_interaktif = visualObj;
+    mulaiMesinVisual(visualObj, listRumus);
+  } catch (err) {
+    console.warn("Render visual & animasi:", err);
+  }
 
-  // 6. Referensi Video YouTube (Auto-generate jika kosong)
-  const vidContainer = document.getElementById("video-list-container");
-  vidContainer.innerHTML = "";
-  const daftarVideo = (Array.isArray(data.referensi_youtube) && data.referensi_youtube.length > 0)
-    ? data.referensi_youtube
-    : [
-        {
-          judul_topik: `Konsep Dasar: ${data.judul}`,
-          fokus_belajar: `Penjelasan inti dan kerangka dasar materi ${data.judul} (${data.bidang || "Umum"}).`,
-          kata_kunci_youtube: `${data.judul} ${data.bidang || ""} konsep dasar`.trim()
-        },
-        {
-          judul_topik: `Pembahasan Contoh Soal: ${data.judul}`,
-          fokus_belajar: `Latihan soal bertahap dan trik menyelesaikan soal ${data.judul}.`,
-          kata_kunci_youtube: `${data.judul} pembahasan contoh soal utbk`.trim()
-        },
-        {
-          judul_topik: `Pendalaman Sub-Bab: ${daftarBab[0]?.subjudul || data.judul}`,
-          fokus_belajar: `Simak penjelasan visual dan studi kasus mendalam untuk memperkuat pemahaman.`,
-          kata_kunci_youtube: `${daftarBab[0]?.subjudul || data.judul} materi pembelajaran`.trim()
-        }
-      ];
+  // 6. Referensi Video YouTube
+  try {
+    const vidContainer = document.getElementById("video-list-container");
+    if (vidContainer) {
+      vidContainer.innerHTML = "";
+      const daftarVideo = (Array.isArray(data.referensi_youtube) && data.referensi_youtube.length > 0)
+        ? data.referensi_youtube
+        : [
+            {
+              judul_topik: `Konsep Dasar: ${data.judul}`,
+              fokus_belajar: `Penjelasan inti dan kerangka dasar materi ${data.judul} (${data.bidang || "Umum"}).`,
+              kata_kunci_youtube: `${data.judul} ${data.bidang || ""} konsep dasar`.trim()
+            },
+            {
+              judul_topik: `Pembahasan Contoh Soal: ${data.judul}`,
+              fokus_belajar: `Latihan soal bertahap dan trik menyelesaikan soal ${data.judul}.`,
+              kata_kunci_youtube: `${data.judul} pembahasan contoh soal utbk`.trim()
+            },
+            {
+              judul_topik: `Pendalaman Sub-Bab: ${daftarBab[0]?.subjudul || data.judul}`,
+              fokus_belajar: `Simak penjelasan visual dan studi kasus mendalam untuk memperkuat pemahaman.`,
+              kata_kunci_youtube: `${daftarBab[0]?.subjudul || data.judul} materi pembelajaran`.trim()
+            }
+          ];
 
-  daftarVideo.forEach(vid => {
-    const queryUrl = vid.url_langsung && /^https?:\/\//i.test(vid.url_langsung)
-      ? vid.url_langsung
-      : `https://www.youtube.com/results?search_query=${encodeURIComponent(vid.kata_kunci_youtube || vid.judul_topik)}`;
-    const card = document.createElement("div");
-    card.className = "video-card";
-    card.innerHTML = `
-      <div class="video-info">
-        <h4>${bersihkanNoiseDanTag(vid.judul_topik)}</h4>
-        <p>${bersihkanNoiseDanTag(vid.fokus_belajar || "Klik tombol di samping untuk mencari video penjelasan di YouTube.")}</p>
-      </div>
-      <a href="${queryUrl}" target="_blank" rel="noopener noreferrer" class="btn-yt-watch">
-        ▶ Tonton di YouTube
-      </a>
-    `;
-    vidContainer.appendChild(card);
-  });
+      daftarVideo.forEach(vid => {
+        const queryUrl = vid.url_langsung && /^https?:\/\//i.test(vid.url_langsung)
+          ? vid.url_langsung
+          : `https://www.youtube.com/results?search_query=${encodeURIComponent(vid.kata_kunci_youtube || vid.judul_topik)}`;
+        const card = document.createElement("div");
+        card.className = "video-card";
+        card.innerHTML = `
+          <div class="video-info">
+            <h4>${cleanText(vid.judul_topik)}</h4>
+            <p>${cleanText(vid.fokus_belajar || "Klik tombol di samping untuk mencari video penjelasan di YouTube.")}</p>
+          </div>
+          <a href="${queryUrl}" target="_blank" rel="noopener noreferrer" class="btn-yt-watch">
+            ▶ Tonton di YouTube
+          </a>
+        `;
+        vidContainer.appendChild(card);
+      });
+    }
+  } catch (err) {
+    console.warn("Render video terkait:", err);
+  }
 
   // 7. W Tips (Tab Utama + Panel Samping)
-  const normalizedWTips = normalisasiDaftarWTips(data.w_tips, data.judul);
-  wTipsAktifList = normalizedWTips.length > 0
-    ? normalizedWTips
-    : konversiTipsLamaKeWTips(data);
-  data.w_tips = wTipsAktifList;
+  try {
+    const normalizedWTips = normalisasiDaftarWTips(data.w_tips, data.judul);
+    wTipsAktifList = normalizedWTips.length > 0
+      ? normalizedWTips
+      : konversiTipsLamaKeWTips(data);
+    data.w_tips = wTipsAktifList;
 
-  wTipFilterTag = "#Semua";
-  wTipModeSKS = false;
-  const sksBtnReset = document.getElementById("btn-toggle-sks");
-  if (sksBtnReset) {
-    sksBtnReset.classList.remove("active");
-    sksBtnReset.setAttribute("aria-pressed", "false");
+    wTipFilterTag = "#Semua";
+    wTipModeSKS = false;
+    const sksBtnReset = document.getElementById("btn-toggle-sks");
+    if (sksBtnReset) {
+      sksBtnReset.classList.remove("active");
+      sksBtnReset.setAttribute("aria-pressed", "false");
+    }
+    const sksBannerReset = document.getElementById("sks-active-banner");
+    if (sksBannerReset) sksBannerReset.classList.add("hidden");
+    document.querySelectorAll(".wtip-filter-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.tag === "#Semua");
+    });
+    renderWTipsWorkspace();
+
+    const tipsEl = document.getElementById("tips-container");
+    if (tipsEl) {
+      tipsEl.innerHTML = "";
+      wTipsAktifList.forEach(wt => {
+        const item = document.createElement("div");
+        item.className = "tip-item";
+        const ringkas = wt.w_way || wt.mnemonic_story || wt.explanation || "";
+        item.innerHTML = `<strong>${wt.tag} • ${formatInlineMarkdownSafe(wt.hook_title)}</strong><span>${formatInlineMarkdownSafe(ringkas)}</span>`;
+        tipsEl.appendChild(item);
+      });
+      renderKaTeXSafe(tipsEl);
+    }
+  } catch (err) {
+    console.warn("Render W Tips:", err);
   }
-  const sksBannerReset = document.getElementById("sks-active-banner");
-  if (sksBannerReset) sksBannerReset.classList.add("hidden");
-  document.querySelectorAll(".wtip-filter-btn").forEach(b => {
-    b.classList.toggle("active", b.dataset.tag === "#Semua");
-  });
-  renderWTipsWorkspace();
-
-  const tipsEl = document.getElementById("tips-container");
-  tipsEl.innerHTML = "";
-  wTipsAktifList.forEach(wt => {
-    const item = document.createElement("div");
-    item.className = "tip-item";
-    const ringkas = wt.w_way || wt.mnemonic_story || wt.explanation || "";
-    item.innerHTML = `<strong>${wt.tag} • ${formatInlineMarkdownSafe(wt.hook_title)}</strong><span>${formatInlineMarkdownSafe(ringkas)}</span>`;
-    tipsEl.appendChild(item);
-  });
-  renderKaTeXSafe(tipsEl);
-  renderKaTeXSafe(chaptersEl);
 
   // 8. Mini Tutor AI & Arena Kuis
-  document.getElementById("tutor-chat-box").innerHTML = `
-    <div class="tutor-msg ai">
-      Halo! Materi <strong>${bersihkanNoiseDanTag(data.judul)}</strong> sudah siap. Ada bagian yang ingin ditanyakan atau dijelaskan lebih sederhana?
-    </div>
-  `;
+  const tutorChatBox = document.getElementById("tutor-chat-box");
+  if (tutorChatBox) {
+    tutorChatBox.innerHTML = `
+      <div class="tutor-msg ai">
+        Halo! Materi <strong>${cleanText(data.judul)}</strong> sudah siap. Ada bagian yang ingin ditanyakan atau dijelaskan lebih sederhana?
+      </div>
+    `;
+  }
 
   renderKuis();
 
-  document.getElementById("landing-view").classList.add("hidden");
-  document.getElementById("workspace-view").classList.remove("hidden");
+  const landingView = document.getElementById("landing-view");
+  const workspaceView = document.getElementById("workspace-view");
+  if (landingView) landingView.classList.add("hidden");
+  if (workspaceView) workspaceView.classList.remove("hidden");
   bukaTab("tab-intisari", document.querySelector(".ws-tab-btn"));
   window.scrollTo(0, 0);
+
+  // Pastikan ulang rendering kuis setelah DOM dan KaTeX defer selesai termuat
+  setTimeout(() => {
+    renderKuis();
+  }, 150);
 }
 
 // =========================================================
@@ -2237,6 +2353,9 @@ function bukaTab(tabId, btnEl) {
   }
   if (tabId === "tab-animasi" && visualDataAktif) {
     renderPanelDetailVisual();
+  }
+  if (tabId === "tab-kuis") {
+    renderKuis();
   }
 }
 
@@ -2274,7 +2393,9 @@ function kembaliKeBeranda() {
   materiAktif = null;
   document.getElementById("workspace-view").classList.add("hidden");
   document.getElementById("landing-view").classList.remove("hidden");
-  renderRiwayatTerakhir();
+  if (typeof renderRiwayatTerakhir === "function") {
+    renderRiwayatTerakhir();
+  }
   window.scrollTo(0, 0);
 }
 
@@ -2283,8 +2404,12 @@ function kembaliKeBeranda() {
 // =========================================================
 function bangunFallbackVisualDariMateri(dataMateri) {
   const tahapan = [];
+  const cleanText = typeof bersihkanNoiseDanTag === "function"
+    ? bersihkanNoiseDanTag
+    : (val => String(val || "").trim());
+
   (dataMateri.bab_materi || []).slice(0, 6).forEach((bab, idx) => {
-    const teksBersih = bersihkanNoiseDanTag(bab.penjelasan || "").replace(/[#>*`]/g, "");
+    const teksBersih = cleanText(bab.penjelasan || "").replace(/<[^>]+>/g, " ").replace(/[#>*`]/g, "");
     const kalimat = teksBersih.split(/\n+/).map(s => s.trim()).filter(Boolean);
     const deskripsi = kalimat.slice(0, 2).join(" ").slice(0, 260) || `Penjelasan konsep ${bab.subjudul}.`;
     const contohLine = kalimat.find(k => /contoh|tuladha|misal|rumus/i.test(k)) || kalimat[2] || `Penerapan konsep ${bab.subjudul} dalam konteks materi ${dataMateri.judul}.`;
@@ -2394,13 +2519,50 @@ function ubahModeVisual(mode, btnEl) {
   visualModeAktif = mode;
   visualIndexAktif = 0;
 
-  document.querySelectorAll(".visual-mode-btn").forEach(b => {
-    b.classList.toggle("active", b.dataset.vmode === mode);
-  });
+  document.querySelectorAll(".visual-mode-btn").forEach(b => b.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
 
   renderPanelDetailVisual();
   resetTimerAutoplayVisual();
+}
+
+function pilihTahapVisual(idx) {
+  const list = getDaftarItemVisualAktif();
+  if (!list.length) return;
+  visualIndexAktif = ((idx % list.length) + list.length) % list.length;
+  renderPanelDetailVisual();
+  resetTimerAutoplayVisual();
+}
+
+function geserTahapVisual(arah) {
+  pilihTahapVisual(visualIndexAktif + arah);
+}
+
+function toggleAutoplayVisual() {
+  visualAutoplay = !visualAutoplay;
+  const btn = document.getElementById("btn-visual-autoplay");
+  if (btn) {
+    btn.innerText = visualAutoplay ? "⏸ Jeda Otomatis" : "▶ Putar Otomatis";
+  }
+  resetTimerAutoplayVisual();
+}
+
+function resetTimerAutoplayVisual() {
+  if (visualAutoTimerId) {
+    clearInterval(visualAutoTimerId);
+    visualAutoTimerId = null;
+  }
+  if (!visualAutoplay) return;
+  visualAutoTimerId = setInterval(() => {
+    const tabAnim = document.getElementById("tab-animasi");
+    if (tabAnim && !tabAnim.classList.contains("hidden")) {
+      const list = getDaftarItemVisualAktif();
+      if (list.length > 1) {
+        visualIndexAktif = (visualIndexAktif + 1) % list.length;
+        renderPanelDetailVisual();
+      }
+    }
+  }, 5200);
 }
 
 function hentikanMesinVisual() {
@@ -2412,47 +2574,6 @@ function hentikanMesinVisual() {
     clearInterval(visualAutoTimerId);
     visualAutoTimerId = null;
   }
-}
-
-function resetTimerAutoplayVisual() {
-  if (visualAutoTimerId) clearInterval(visualAutoTimerId);
-  const list = getDaftarItemVisualAktif();
-  if (!visualAutoplay || list.length <= 1) return;
-  visualAutoTimerId = setInterval(() => {
-    const tabAnimasi = document.getElementById("tab-animasi");
-    if (!visualAutoplay || !tabAnimasi || tabAnimasi.classList.contains("hidden")) return;
-    const currList = getDaftarItemVisualAktif();
-    if (currList.length === 0) return;
-    visualIndexAktif = (visualIndexAktif + 1) % currList.length;
-    renderPanelDetailVisual();
-  }, 4800);
-}
-
-function toggleAutoplayVisual() {
-  visualAutoplay = !visualAutoplay;
-  const btn = document.getElementById("btn-visual-autoplay");
-  if (btn) {
-    btn.innerText = visualAutoplay ? "⏸ Jeda Otomatis" : "▶ Putar Otomatis";
-  }
-  if (visualAutoplay) {
-    resetTimerAutoplayVisual();
-  } else if (visualAutoTimerId) {
-    clearInterval(visualAutoTimerId);
-  }
-}
-
-function geserTahapVisual(arah) {
-  const list = getDaftarItemVisualAktif();
-  if (list.length === 0) return;
-  visualIndexAktif = (visualIndexAktif + arah + list.length) % list.length;
-  renderPanelDetailVisual();
-  resetTimerAutoplayVisual();
-}
-
-function pilihTahapVisual(idx) {
-  visualIndexAktif = idx;
-  renderPanelDetailVisual();
-  resetTimerAutoplayVisual();
 }
 
 function gambarRoundRect(ctx, x, y, w, h, r) {
@@ -2468,7 +2589,7 @@ function gambarRoundRect(ctx, x, y, w, h, r) {
 
 function renderPanelDetailVisual() {
   const list = getDaftarItemVisualAktif();
-  if (list.length === 0) return;
+  if (!list.length) return;
   if (visualIndexAktif >= list.length) visualIndexAktif = 0;
 
   const spotlightBox = document.getElementById("visual-formula-spotlight");
@@ -2477,38 +2598,44 @@ function renderPanelDetailVisual() {
   const descEl = document.getElementById("visual-detail-desc");
   const exEl = document.getElementById("visual-detail-example");
   const pillsEl = document.getElementById("visual-step-pills");
+  const stepCounterEl = document.getElementById("visual-step-counter");
+  const detailBadgeEl = document.getElementById("visual-detail-badge");
+  const detailTitleEl = document.getElementById("visual-detail-title");
 
   if (visualModeAktif === "rumus" && visualRumusList.length > 0) {
-    const r = visualRumusList[visualIndexAktif];
-    document.getElementById("visual-step-counter").innerText = `Rumus ${visualIndexAktif + 1} / ${list.length}`;
-    document.getElementById("visual-detail-badge").innerText = `📐 RUMUS ${visualIndexAktif + 1} DARI ${list.length}`;
-    document.getElementById("visual-detail-title").innerText = r.nama;
+    const r = list[visualIndexAktif];
+    if (stepCounterEl) stepCounterEl.innerText = `Rumus ${visualIndexAktif + 1} / ${list.length}`;
+    if (detailBadgeEl) detailBadgeEl.innerText = `RUMUS ${visualIndexAktif + 1} DARI ${list.length}`;
+    if (detailTitleEl) detailTitleEl.innerText = r.nama || `Rumus ${visualIndexAktif + 1}`;
 
-    if (spotlightBox && spotlightMath && spotlightLabel) {
-      const cleanLatex = normalisasiLatexRumus(r.rumus_latex || "");
+    if (spotlightBox && spotlightMath) {
       spotlightBox.classList.remove("hidden");
-      spotlightLabel.innerText = `📐 VISUALISASI RUMUS • ${r.nama.toUpperCase()}`;
-      spotlightMath.innerHTML = `$$${cleanLatex}$$`;
-      renderKaTeXSafe(spotlightBox);
+      if (spotlightLabel) {
+        spotlightLabel.innerText = `📐 VISUALISASI RUMUS • ${(r.nama || "").toUpperCase()}`;
+      }
+      spotlightMath.innerHTML = renderRumusDisplayAman(r.rumus_latex || "");
+      renderKaTeXSafe(spotlightMath);
     }
 
-    const simbolDesc = (r.simbol && r.simbol.length > 0)
-      ? r.simbol.map(s => (s.simbol ? `${formatInlineMathSafe(s.simbol)} = ${formatInlineMathSafe(s.arti)}` : formatInlineMathSafe(s.arti))).join(" • ")
-      : (r.kapan_dipakai || "Pahami hubungan antarvariabel pada rumus utama ini.");
-
     if (descEl) {
-      descEl.innerHTML = simbolDesc;
+      const simbolStr = (r.simbol || [])
+        .map(s => `${s.simbol ? `${s.simbol} = ` : ""}${s.arti}`)
+        .join("  •  ");
+      descEl.innerHTML = simbolStr
+        ? `<strong>Keterangan Variabel:</strong> ${formatInlineMarkdownSafe(simbolStr)}`
+        : formatInlineMarkdownSafe(r.kapan_dipakai || "Amati hubungan tiap variabel pada diagram kanvas di atas.");
       renderKaTeXSafe(descEl);
     }
 
     if (exEl) {
-      exEl.innerHTML = `💡 <strong>Penerapan:</strong> ${formatInlineMathSafe(r.kapan_dipakai || r.turunan || "Gunakan sesuai data yang diketahui.")}`;
+      exEl.classList.remove("hidden");
+      exEl.innerHTML = `📌 <strong>Kapan Dipakai:</strong> ${formatInlineMarkdownSafe(r.kapan_dipakai || "Gunakan rumus ini sesuai variabel yang diketahui pada soal.")}`;
       renderKaTeXSafe(exEl);
     }
 
     if (pillsEl) {
       pillsEl.innerHTML = list.map((item, idx) =>
-        `<button type="button" class="visual-pill ${idx === visualIndexAktif ? "active" : ""}" onclick="pilihTahapVisual(${idx})">${idx + 1}. ${item.nama}</button>`
+        `<button type="button" class="visual-pill ${idx === visualIndexAktif ? "active" : ""}" onclick="pilihTahapVisual(${idx})">${idx + 1}. ${escapeHtmlRumus(item.nama)}</button>`
       ).join("");
     }
     return;
@@ -2517,9 +2644,9 @@ function renderPanelDetailVisual() {
   // Mode Peta Konsep
   if (spotlightBox) spotlightBox.classList.add("hidden");
   const item = list[visualIndexAktif];
-  document.getElementById("visual-step-counter").innerText = `Tahap ${visualIndexAktif + 1} / ${list.length}`;
-  document.getElementById("visual-detail-badge").innerText = `KONSEP ${visualIndexAktif + 1} DARI ${list.length}`;
-  document.getElementById("visual-detail-title").innerText = item.judul || item.label_pendek || `Tahap ${visualIndexAktif + 1}`;
+  if (stepCounterEl) stepCounterEl.innerText = `Tahap ${visualIndexAktif + 1} / ${list.length}`;
+  if (detailBadgeEl) detailBadgeEl.innerText = `KONSEP ${visualIndexAktif + 1} DARI ${list.length}`;
+  if (detailTitleEl) detailTitleEl.innerText = item.judul || item.label_pendek || `Tahap ${visualIndexAktif + 1}`;
 
   if (descEl) {
     descEl.innerHTML = formatInlineMarkdownSafe(item.penjelasan || "");
@@ -2536,7 +2663,7 @@ function renderPanelDetailVisual() {
   }
   if (pillsEl) {
     pillsEl.innerHTML = list.map((t, idx) =>
-      `<button type="button" class="visual-pill ${idx === visualIndexAktif ? "active" : ""}" onclick="pilihTahapVisual(${idx})">${idx + 1}. ${t.label_pendek || t.judul}</button>`
+      `<button type="button" class="visual-pill ${idx === visualIndexAktif ? "active" : ""}" onclick="pilihTahapVisual(${idx})">${idx + 1}. ${escapeHtmlRumus(t.label_pendek || t.judul)}</button>`
     ).join("");
   }
 }
@@ -2659,21 +2786,25 @@ function mulaiMesinVisual(visualObj, rumusList = []) {
         ctx.strokeStyle = "#2563EB";
         ctx.stroke();
 
-        gambarRoundRect(ctx, boxPadX + 12, boxY + 10, Math.min(boxW - 24, 250), 22, 99);
+        gambarRoundRect(ctx, boxPadX + 12, boxY + 10, Math.min(boxW - 24, 290), 22, 99);
         ctx.fillStyle = "#EFF6FF";
         ctx.fill();
         ctx.fillStyle = "#1D4ED8";
         ctx.font = '800 10.5px "Plus Jakarta Sans", sans-serif';
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(`📐 RUMUS ${visualIndexAktif + 1}/${visualRumusList.length}: ${rAktif.nama.slice(0, 24)}`, boxPadX + 22, boxY + 21);
+        ctx.fillText(`📐 RUMUS ${visualIndexAktif + 1}/${visualRumusList.length}: ${rAktif.nama.slice(0, 28)}`, boxPadX + 22, boxY + 21);
 
         ctx.fillStyle = "#0F172A";
-        const fontSizeFormula = rumusHuman.length > 34 ? (w < 460 ? 14 : 18) : (w < 460 ? 17 : 22);
+        const fontSizeFormula = rumusHuman.length > 36 ? (w < 460 ? 13 : 16.5) : (w < 460 ? 16 : 21);
         ctx.font = `700 ${fontSizeFormula}px "JetBrains Mono", "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(rumusHuman.slice(0, 46), w / 2, boxY + boxH * 0.62);
+        const maxChars = w < 460 ? 34 : 52;
+        const tampilRumusKanvas = rumusHuman.length > maxChars
+          ? rumusHuman.slice(0, maxChars - 1) + "…"
+          : rumusHuman;
+        ctx.fillText(tampilRumusKanvas, w / 2, boxY + boxH * 0.62);
 
         const simbolList = (rAktif.simbol && rAktif.simbol.length > 0)
           ? rAktif.simbol.slice(0, 4)
@@ -2834,7 +2965,9 @@ async function buatUlangVisual() {
   if (!materiAktif) return;
   const btn = document.querySelector("#tab-animasi .anim-header button");
   if (btn) btn.innerText = "⏳ Menyusun...";
-  const konteksBersih = susunKonteksAkademikBersih(materiAktif);
+  const konteksBersih = typeof susunKonteksAkademikBersih === "function"
+    ? susunKonteksAkademikBersih(materiAktif)
+    : `${materiAktif.judul}\n${materiAktif.ringkasan_eksekutif || ""}`;
   const visualBaru = await buatDataVisualInteraktif(materiAktif, konteksBersih);
   materiAktif.visual_interaktif = visualBaru;
   mulaiMesinVisual(visualBaru, materiAktif.rumus_utama || []);
@@ -3027,7 +3160,12 @@ Penjelasan singkat dan jelas mengapa jawaban tersebut benar.`;
 
       for (const s of soalBaru) {
         if (terkumpul.length >= jumlahTarget) break;
-        const duplikat = terkumpul.some(existing => hitungKemiripanTeks(existing.pertanyaan, s.pertanyaan) >= 0.72);
+        const duplikat = terkumpul.some(existing => {
+          if (typeof hitungKemiripanTeks === "function") {
+            return hitungKemiripanTeks(existing.pertanyaan, s.pertanyaan) >= 0.72;
+          }
+          return existing.pertanyaan.toLowerCase() === s.pertanyaan.toLowerCase();
+        });
         if (!duplikat) {
           terkumpul.push(s);
           if (typeof onProgress === "function") {
@@ -3118,61 +3256,49 @@ function downloadHasilHTML() {
     </div>
   `).join("");
 
-  const babHtml = (d.bab_materi || []).map((bab, i) => {
-    const kontenBab = /<div\b/i.test(bab.penjelasan || "")
-      ? bab.penjelasan
-      : (window.marked ? marked.parse(bab.penjelasan || "") : (bab.penjelasan || ""));
-    return `
-      <details open style="background:#FFFFFF;border:1px solid #E6E0D6;border-radius:14px;padding:14px 18px;margin-bottom:12px;">
-        <summary style="font-weight:800;font-size:16px;color:#1E293B;cursor:pointer;list-style:none;">
-          <span style="display:inline-block;background:#FFF7ED;color:#F97316;padding:2px 8px;border-radius:6px;margin-right:8px;font-size:13px;">${i + 1}</span>
-          ${bab.subjudul}
-        </summary>
-        <div style="line-height:1.68;color:#1E293B;margin-top:12px;padding-top:10px;border-top:1px solid #F3EFEA;">${kontenBab}</div>
-      </details>
-    `;
-  }).join("");
-
-  const wTipsListExport = (wTipsAktifList && wTipsAktifList.length > 0) ? wTipsAktifList : (d.w_tips || []);
-  const tipsHtml = wTipsListExport.map(wt => `
-    <div style="background:#FFFFFF;border:1px solid #FED7AA;border-radius:12px;padding:12px 14px;margin-bottom:10px;">
-      <div style="font-size:11.5px;font-weight:800;color:#EA580C;margin-bottom:4px;">${wt.tag || "#WTips"} • ${wt.time_saved || ""}</div>
-      <div style="font-weight:800;color:#1E293B;margin-bottom:6px;">${wt.hook_title || wt.judul_tip || ""}</div>
-      ${wt.explanation ? `<p style="margin:0 0 6px;font-size:13.5px;">${wt.explanation}</p>` : ""}
-      ${wt.l_way && wt.w_way ? `<div style="font-size:13px;background:#FFF7ED;padding:8px 10px;border-radius:8px;"><div><strong>✕ Cara Biasa:</strong> ${wt.l_way}</div><div style="margin-top:4px;color:#065F46;"><strong>⚡ W Way:</strong> ${wt.w_way}</div></div>` : ""}
+  const babHtml = (d.bab_materi || []).map((b, i) => `
+    <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:16px;margin-bottom:14px;">
+      <h3 style="margin:0 0 8px;color:#0F172A;">${i + 1}. ${b.subjudul}</h3>
+      <div style="color:#1E293B;font-size:14px;line-height:1.65;">${b.penjelasan || ""}</div>
     </div>
   `).join("");
 
-  const kuisHtml = (d.kuis || []).map((q, idx) => {
-    const huruf = ["A", "B", "C", "D", "E"];
-    const opsiStr = (q.opsi || []).map((op, oIdx) =>
-      `<div style="padding:4px 0;${oIdx === q.jawaban_benar ? "color:#059669;font-weight:700;" : ""}">${huruf[oIdx] || oIdx + 1}. ${op} ${oIdx === q.jawaban_benar ? "✅" : ""}</div>`
-    ).join("");
-    return `
-      <div style="background:#FFFFFF;border:1px solid #E6E0D6;border-radius:12px;padding:14px;margin-bottom:10px;">
-        <div style="font-size:11px;font-weight:700;color:#2563EB;margin-bottom:4px;">SOAL ${idx + 1} • ${q.tingkat || "UMUM"}</div>
-        <div style="font-weight:700;margin-bottom:8px;">${q.pertanyaan}</div>
-        ${opsiStr}
-        <div style="margin-top:8px;background:#EFF6FF;padding:8px 12px;border-radius:8px;font-size:13px;"><strong>Pembahasan:</strong> ${q.pembahasan || ""}</div>
+  const tipsHtml = (d.w_tips || []).map(wt => `
+    <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px;margin-bottom:8px;">
+      <strong style="color:#B45309;">${wt.tag} • ${wt.hook_title}</strong>
+      <p style="margin:4px 0 0;color:#78350F;font-size:13.5px;">${wt.w_way || wt.mnemonic_story || wt.explanation || ""}</p>
+    </div>
+  `).join("");
+
+  const hurufList = ["A", "B", "C", "D", "E"];
+  const kuisHtml = (d.kuis || []).map((q, idx) => `
+    <div style="background:#FFFFFF;border:1px solid #CBD5E1;border-radius:12px;padding:14px;margin-bottom:12px;">
+      <div style="font-weight:800;color:#2563EB;margin-bottom:6px;">Soal ${idx + 1} [${q.tingkat || "SEDANG"}]</div>
+      <div style="margin-bottom:8px;font-weight:600;">${q.pertanyaan}</div>
+      <ul style="padding-left:18px;margin:0 0 8px;">
+        ${(q.opsi || []).map((op, oIdx) => `<li><strong>${hurufList[oIdx] || oIdx + 1}.</strong> ${op}</li>`).join("")}
+      </ul>
+      <div style="background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;padding:8px 10px;font-size:13px;color:#065F46;">
+        <strong>Kunci: ${hurufList[q.jawaban_benar] || "A"}</strong> — ${q.pembahasan || ""}
       </div>
-    `;
-  }).join("");
+    </div>
+  `).join("");
 
   const fileOfflineHTML = `<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${d.judul} — Webbel</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${d.judul} — Webbel Offline</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"><\/script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"><\/script>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; background: #FAF8F5; color: #1E293B; max-width: 820px; margin: 0 auto; padding: 18px 14px 44px; line-height: 1.65; }
-  .header { background: linear-gradient(135deg, #2563EB, #1E40AF); color: white; padding: 20px; border-radius: 16px; margin-bottom: 20px; }
-  .badge { display: inline-block; background: #F97316; color: white; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
-  h1 { margin: 0 0 8px; font-size: 21px; }
-  h2 { color: #2563EB; border-bottom: 2px solid #BFDBFE; padding-bottom: 6px; margin-top: 26px; font-size: 17px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; background: #F8FAFC; color: #0F172A; line-height: 1.6; }
+  .header { background: linear-gradient(135deg, #2563EB, #1D4ED8); color: #FFFFFF; padding: 22px; border-radius: 16px; margin-bottom: 20px; }
+  .badge { display: inline-block; background: rgba(255,255,255,0.2); padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  h2 { margin: 22px 0 10px; font-size: 17px; color: #1E293B; border-bottom: 2px solid #E2E8F0; padding-bottom: 6px; }
   blockquote { margin: 10px 0; padding: 10px 14px; background: #FFFDF9; border-left: 3.5px solid #F97316; border-radius: 0 8px 8px 0; }
 </style>
 </head>
@@ -3213,7 +3339,6 @@ function cetakAtauSimpanPDF() {
   const modalEl = document.getElementById("download-modal");
   if (modalEl) modalEl.classList.add("hidden");
 
-  // Buka sementara seluruh laci sub-bab yang tertutup agar materi tercetak utuh
   const collapsedCards = Array.from(document.querySelectorAll(".chapter-card.collapsed"));
   collapsedCards.forEach(card => card.classList.remove("collapsed"));
 
@@ -3307,6 +3432,11 @@ function renderKuis() {
   });
 
   const soal = daftarSoal[indexSoalAktif];
+  if (!soal || typeof soal !== "object") {
+    textEl.innerText = "Soal tidak tersedia.";
+    return;
+  }
+
   const tingkat = String(soal.tingkat || "SEDANG").toUpperCase();
   if (badgeEl) {
     badgeEl.innerText = tingkat;
