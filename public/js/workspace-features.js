@@ -1,4 +1,18 @@
 // =========================================================
+// INDIKATOR PROGRES LOADING OVERLAY (DIPANGGIL OLEH CORE-ENGINE)
+// =========================================================
+function setStepStatus(stepNum, state, text) {
+  const el = document.getElementById(`step-${stepNum}`);
+  if (!el) return;
+  el.className = "step-item" + (state ? ` ${state}` : "");
+  const cleanLabel = (typeof text === "string" && text.trim().length > 0)
+    ? text.trim()
+    : el.innerText.replace(/^[⏳✅⚪]\s*/, "").trim();
+  const icon = state === "done" ? "✅" : state === "active" ? "⏳" : "⚪";
+  el.innerText = `${icon} ${cleanLabel}`;
+}
+
+// =========================================================
 // UTILITAS PARSER JSON TAHAN KARAKTER LATEX (ANTI BAD ESCAPE)
 // =========================================================
 function parseJSONAmanDenganLaTeX(rawTeks) {
